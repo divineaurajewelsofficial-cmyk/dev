@@ -1,0 +1,481 @@
+(function(){
+"use strict";
+const STAGES=["New","Contacted","Quote sent","Negotiation","Won","Lost"];
+const STAGE_PILL={"New":"p-info","Contacted":"","Quote sent":"p-amber","Negotiation":"p-warn","Won":"p-good","Lost":"p-bad"};
+const SHIP_STATUS=["Booked","Dispatched","In transit","Delivered","POD received","Billed","Paid","Cancelled"];
+const SHIP_PILL={"Booked":"p-info","Dispatched":"p-amber","In transit":"p-warn","Delivered":"p-good","POD received":"p-good","Billed":"","Paid":"p-good","Cancelled":"p-bad"};
+const INV_STATUS=["Draft","Sent","Partly paid","Paid","Cancelled"];
+const INV_PILL={"Draft":"","Sent":"p-info","Partly paid":"p-warn","Paid":"p-good","Cancelled":"p-bad"};
+const MODES=["Road","Air","Sea","Rail","Courier"];
+const ACTIVE_SHIP=["Booked","Dispatched","In transit"];
+const KINDS=["leads","customers","shipments","invoices","settings"];
+const DATA_KINDS=["leads","customers","shipments","invoices"];
+
+const SCHEMA={
+  leads:{one:"Deal",title:"Deals",fields:[
+    ["company","Company name","text",{req:1}],["contact","Contact person","text"],
+    ["phone","Phone / WhatsApp","tel"],["email","Email","email"],
+    ["from","Route from (city)","text"],["to","Route to (city)","text"],
+    ["mode","Mode","select",{opts:MODES}],["load","Load type","select",{opts:["FTL","PTL / LTL","Container","Parcel","Warehousing"]}],
+    ["stage","Stage","select",{opts:STAGES}],["value","Expected value (₹ / month)","number"],
+    ["source","Source","select",{opts:["Referral","Phone call","IndiaMART","Website","Walk-in","Existing customer","Other"]}],["followup","Next follow-up","date"],
+    ["owner","Deal owner","text"],["notes","Notes","textarea",{full:1}]]},
+  customers:{one:"Customer",title:"Customers",fields:[
+    ["company","Company name","text",{req:1}],["contact","Contact person","text"],
+    ["phone","Phone / WhatsApp","tel"],["email","Email","email"],
+    ["city","City","text"],["gstin","GSTIN","text"],
+    ["address","Billing address","textarea",{full:1}],
+    ["terms","Payment terms","select",{opts:["Advance","To pay","7 days","15 days","30 days","45 days","60 days"]}],["rate","Agreed rate / pricing notes","text"],
+    ["notes","Notes","textarea",{full:1}]]},
+  shipments:{one:"Shipment",title:"Shipments",fields:[
+    ["lr","LR / Docket no.","text",{req:1}],["customer","Customer","text",{list:"custList"}],
+    ["from","From","text"],["to","To","text"],
+    ["mode","Mode","select",{opts:MODES}],["status","Status","select",{opts:SHIP_STATUS}],
+    ["vehicle","Vehicle no.","text"],["driver","Driver name","text"],["driverPhone","Driver phone","tel"],["weight","Weight / pkgs","text"],
+    ["dispatch","Dispatch date","date"],["eta","Expected delivery","date"],
+    ["freight","Freight (₹)","number"],["invoice","Invoice no.","text"],
+    ["notes","Notes","textarea",{full:1}]]},
+  invoices:{one:"Invoice",title:"Billing",fields:[
+    ["no","Invoice no.","text",{req:1}],["date","Invoice date","date"],
+    ["customer","Bill to (customer)","text",{list:"custList"}],["gstin","Customer GSTIN","text"],
+    ["lrs","LR / Docket nos.","text"],["desc","Description","text"],
+    ["amount","Freight amount (₹)","number"],["other","Other charges (₹)","number"],
+    ["gstRate","GST","select",{opts:["0% (RCM / exempt)","5%","12%","18%"]}],["gstType","GST type","select",{opts:["CGST + SGST","IGST"]}],
+    ["due","Due date","date"],["status","Status","select",{opts:INV_STATUS}],
+    ["received","Amount received (₹)","number"],["payRef","Payment ref (UTR / cheque)","text"],
+    ["notes","Notes","textarea",{full:1}]]},
+  settings:{one:"Company details",title:"Settings",fields:[
+    ["name","Company name","text"],["gstin","GSTIN","text"],
+    ["phone","Phone","tel"],["email","Email","email"],
+    ["address","Address","textarea",{full:1}],
+    ["pan","PAN","text"],["prefix","Invoice prefix","text"],
+    ["bank","Bank details (A/c, IFSC, branch)","textarea",{full:1}],
+    ["terms","Invoice terms / footer note","textarea",{full:1}]]}
+};
+const ICON={
+  dash:'<path d="M4 13h6V4H4zM14 20h6v-9h-6zM4 20h6v-3H4zM14 7h6V4h-6z"/>',
+  followups:'<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+  leads:'<path d="M4 5h4v14H4zM10 5h4v9h-4zM16 5h4v12h-4z"/>',
+  customers:'<circle cx="12" cy="8" r="3.5"/><path d="M5 20c.6-3.6 3.3-5.5 7-5.5s6.4 1.9 7 5.5"/>',
+  shipments:'<path d="M3 7h11v9H3zM14 10h4l3 3v3h-7z"/><circle cx="7.5" cy="17.5" r="1.8"/><circle cx="17.5" cy="17.5" r="1.8"/>',
+  invoices:'<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/>',
+  team:'<circle cx="9" cy="8" r="3"/><path d="M3 19c.5-3 2.7-4.6 6-4.6s5.5 1.6 6 4.6"/><circle cx="17" cy="9" r="2.3"/><path d="M16.5 13.6c2.6.2 4.1 1.5 4.5 3.9"/>',
+  settings:'<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/>'};
+const TABS=[["dash","Dashboard"],["followups","Follow-ups"],["leads","Deals"],["customers","Customers"],["shipments","Shipments"],["invoices","Billing"]];
+
+const state={tab:"leads",leadView:"board",data:{leads:[],customers:[],shipments:[],invoices:[],settings:[]},q:"",filter:"",db:null,dl:true,mode:"demo",user:null,profile:null,team:[],canWrite:true,loaded:{},err:"",sync:"Connecting…"};
+try{const v=localStorage.getItem("ts-leadview");if(v==="list"||v==="board")state.leadView=v}catch(_){}
+let toastT=null,dragId=null;
+const $=s=>document.querySelector(s);
+const esc=v=>String(v==null?"":v).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const iso=d=>{d=new Date(d);d.setMinutes(d.getMinutes()-d.getTimezoneOffset());return d.toISOString().slice(0,10)};
+const today=()=>iso(new Date());
+const addDays=n=>{const d=new Date();d.setDate(d.getDate()+n);return iso(d)};
+const num=v=>Number(v)||0;
+const inr=n=>"₹"+num(n).toLocaleString("en-IN",{maximumFractionDigits:2});
+const inrShort=n=>{n=num(n);if(n>=1e7)return "₹"+(n/1e7).toFixed(2)+" Cr";if(n>=1e5)return "₹"+(n/1e5).toFixed(1)+" L";return "₹"+n.toLocaleString("en-IN",{maximumFractionDigits:0})};
+const fdate=s=>{if(!s)return"";const d=new Date(s+"T00:00:00");return isNaN(d)?esc(s):d.toLocaleDateString("en-IN",{day:"numeric",month:"short"})};
+const fdateLong=s=>{if(!s)return"";const d=new Date(s+"T00:00:00");return isNaN(d)?s:d.toLocaleDateString("en-IN",{day:"2-digit",month:"short",year:"numeric"})};
+const pill=(t,m)=>t?`<span class="pill ${m[t]||""}">${esc(t)}</span>`:"";
+const route=r=>(r.from||r.to)?`<span class="route">${esc(r.from||"?")} → ${esc(r.to||"?")}</span>`:"";
+const ex=r=>r.example?'<span class="ex">Example</span>':"";
+const waLink=p=>{let d=String(p||"").replace(/\D/g,"");if(d.length===10)d="91"+d;return d.length>=11?"https://wa.me/"+d:""};
+const company=()=>state.data.settings.find(s=>s.id==="company")||{};
+const isOpen=l=>!["Won","Lost"].includes(l.stage);
+
+function toast(msg){let t=$("#toast");if(!t){t=document.createElement("div");t.id="toast";t.className="toast";document.body.appendChild(t)}t.textContent=msg;t.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>t.hidden=true,2600)}
+
+/* ---------- billing maths ---------- */
+function invCalc(i){const taxable=num(i.amount)+num(i.other);const rate=parseFloat(i.gstRate)||0;const gst=Math.round(taxable*rate)/100;const total=Math.round((taxable+gst)*100)/100;const received=num(i.received);return{taxable,rate,gst,total,received,balance:Math.max(0,Math.round((total-received)*100)/100)}}
+const invOpen=i=>!["Paid","Cancelled","Draft"].includes(i.status);
+function outstanding(){return state.data.invoices.filter(invOpen)}
+function overdueInv(){const t=today();return outstanding().filter(i=>i.due&&i.due<t)}
+function nextInvNo(){const c=company();const d=new Date();const y=d.getFullYear()%100;const fy=d.getMonth()>=3?`${y}-${y+1}`:`${y-1}-${y}`;const pre=(c.prefix||"TSL")+"/"+fy+"/";let max=0;state.data.invoices.forEach(i=>{if((i.no||"").startsWith(pre)){const n=parseInt(i.no.slice(pre.length),10);if(n>max)max=n}});return pre+String(max+1).padStart(3,"0")}
+function words(n){n=Math.round(num(n));if(!n)return"Zero";const a=["","One","Two","Three","Four","Five","Six","Seven","Eight","Nine","Ten","Eleven","Twelve","Thirteen","Fourteen","Fifteen","Sixteen","Seventeen","Eighteen","Nineteen"],b=["","","Twenty","Thirty","Forty","Fifty","Sixty","Seventy","Eighty","Ninety"];
+  const two=x=>x<20?a[x]:b[Math.floor(x/10)]+(x%10?" "+a[x%10]:"");const three=x=>(x>=100?a[Math.floor(x/100)]+" Hundred"+(x%100?" ":""):"")+(x%100?two(x%100):"");
+  let s="";const cr=Math.floor(n/1e7);n%=1e7;const l=Math.floor(n/1e5);n%=1e5;const th=Math.floor(n/1e3);n%=1e3;
+  if(cr)s+=three(cr)+" Crore ";if(l)s+=two(l)+" Lakh ";if(th)s+=two(th)+" Thousand ";if(n)s+=three(n);return s.trim()}
+
+/* ---------- derived ---------- */
+function dueFollowups(){const t=today();return state.data.leads.filter(l=>l.followup&&l.followup<=t&&isOpen(l)).sort((a,b)=>a.followup.localeCompare(b.followup))}
+function upcomingFollowups(){const t=today();return state.data.leads.filter(l=>l.followup&&l.followup>t&&isOpen(l)).sort((a,b)=>a.followup.localeCompare(b.followup))}
+function delayed(){const t=today();return state.data.shipments.filter(s=>ACTIVE_SHIP.includes(s.status)&&s.eta&&s.eta<t)}
+function inTransit(){return state.data.shipments.filter(s=>ACTIVE_SHIP.includes(s.status))}
+function toBill(){return state.data.shipments.filter(s=>["Delivered","POD received"].includes(s.status))}
+
+/* ---------- render ---------- */
+const isOwner=()=>state.mode!=="cloud"||(state.profile&&state.profile.role==="owner");
+function renderSide(){
+  const counts={followups:dueFollowups().length,leads:state.data.leads.filter(isOpen).length,customers:state.data.customers.length,shipments:inTransit().length,invoices:outstanding().length};
+  const hot={followups:counts.followups>0};
+  const tabs=TABS.concat(state.mode==="cloud"&&isOwner()?[["team","Team"]]:[]);
+  const who=state.mode==="cloud"&&state.user?`<div class="who"><span>${esc(state.user.email||"")}</span><small>${isOwner()?"Owner":"Staff"}</small></div><button class="nav" type="button" data-act="signout"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H5v16h5M14 8l4 4-4 4M18 12H9"/></svg><span>Sign out</span></button>`:"";
+  $("#side").innerHTML=`<div class="brand"><div class="mark">TS</div><div><b>Tech Source</b><small>Logistics CRM</small></div></div>`+
+   tabs.map(([k,l])=>`<button class="nav" type="button" data-tab="${k}"${state.tab===k?' aria-current="page"':""}><svg viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg><span>${l}</span>${counts[k]?`<span class="n${hot[k]?" hot":""}">${counts[k]}</span>`:""}</button>`).join("")+
+   `<div class="grow"></div><button class="nav" type="button" data-act="settings"><svg viewBox="0 0 24 24" aria-hidden="true">${ICON.settings}</svg><span>Company details</span></button>${who}<div class="status" id="sync">${esc(state.sync)}</div>`;
+}
+function teamView(){
+  let h=head("Team",`<span class="chip">${state.team.length}</span>`);
+  h+=`<div class="notice"><p>Naya staff member login page par <b>Create account</b> se account banata hai. Uske baad aap yahan <b>Approve</b> dabate hain, tabhi use data dikhta hai.</p></div>`;
+  if(!state.team.length)return h+`<div class="panel"><p class="empty">Abhi koi team member nahi.</p></div>`;
+  return h+`<div class="tablebox"><table class="cards"><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Access</th><th></th></tr></thead><tbody>${state.team.map(p=>{const me=state.user&&p.id===state.user.id;
+    return `<tr style="cursor:default"><td data-l="Name"><div><b>${esc(p.full_name||"—")}</b>${me?'<span class="ex">You</span>':""}</div></td><td data-l="Email"><div>${esc(p.email||"")}</div></td><td data-l="Role"><div>${me?"Owner":`<select data-role-id="${esc(p.id)}" aria-label="Role"><option value="staff"${p.role==="staff"?" selected":""}>Staff</option><option value="owner"${p.role==="owner"?" selected":""}>Owner</option></select>`}</div></td><td data-l="Access"><div>${p.active?'<span class="pill p-good">Active</span>':'<span class="pill p-warn">Waiting for approval</span>'}</div></td><td data-l=""><div>${me?"":`<button type="button" data-act="toggleActive" data-id="${esc(p.id)}">${p.active?"Block":"Approve"}</button>`}</div></td></tr>`}).join("")}</tbody></table></div>`;
+}
+function head(title,chips,right){return `<div class="phead"><h1>${title}</h1>${chips||""}<span class="spacer"></span>${right||""}</div>`}
+const addBtn=(kind,label)=>state.canWrite?`<button class="primary" type="button" data-add="${kind}">+ ${label}</button>`:"";
+function render(){renderSide();const m=$("#main");
+  const exampleCount=DATA_KINDS.reduce((a,k)=>a+state.data[k].filter(r=>r.example).length,0);
+  let html="";
+  if(state.err)html+=`<div class="notice"><p>${esc(state.err)}</p></div>`;
+  if(state.mode==="demo")html+=`<div class="notice"><p><b>Demo mode.</b> Data sirf isi browser mein save ho raha hai. Login aur shared database chalu karne ke liye README ke steps se <code>config.js</code> bharein.</p></div>`;
+  if(exampleCount&&state.canWrite)html+=`<div class="notice"><p>Kuch <b>Example</b> entries dikh rahi hain taaki aap dekh sakein CRM kaise kaam karta hai. Apna data daalne se pehle inhe hata dein.</p><button type="button" data-act="clearEx">Remove example data</button></div>`;
+  if(state.tab==="dash")html+=dash();
+  else if(state.tab==="followups")html+=followupsView();
+  else if(state.tab==="team")html+=teamView();
+  else if(state.tab==="leads"&&state.leadView==="board")html+=boardView();
+  else html+=listView(state.tab);
+  const keep=document.activeElement&&document.activeElement.id==="search";
+  m.innerHTML=html;
+  if(keep){const s=$("#search");if(s){s.focus();s.setSelectionRange(s.value.length,s.value.length)}}
+}
+function dash(){
+  const open=state.data.leads.filter(isOpen);const pipe=open.reduce((a,l)=>a+num(l.value),0);
+  const due=dueFollowups(),dl=delayed(),it=inTransit(),tb=toBill(),out=outstanding(),od=overdueInv();
+  const outAmt=out.reduce((a,i)=>a+invCalc(i).balance,0);
+  const mon=today().slice(0,7);
+  const billed=state.data.invoices.filter(i=>(i.date||"").startsWith(mon)&&i.status!=="Cancelled"&&i.status!=="Draft").reduce((a,i)=>a+invCalc(i).total,0);
+  const won=state.data.leads.filter(l=>l.stage==="Won").length,lost=state.data.leads.filter(l=>l.stage==="Lost").length;
+  const k=(l,v,s,go,alert)=>`<button type="button" class="kpi${alert?" alert":""}" data-go="${go}"><div class="l">${l}</div><div class="v">${v}</div><div class="s">${s}</div></button>`;
+  let h=head("Dashboard",`<span class="chip soft">${new Date().toLocaleDateString("en-IN",{weekday:"long",day:"numeric",month:"long"})}</span>`,addBtn("leads","Add deal"))+`<div class="kpis">
+   ${k("Follow-ups due",due.length,"aaj ya pehle ke","followups",due.length>0)}
+   ${k("Open deals",open.length,inrShort(pipe)+" pipeline / month","leads")}
+   ${k("Active shipments",it.length,dl.length+" delayed","shipments:active",dl.length>0)}
+   ${k("To bill",tb.length,"delivered, invoice baaki","shipments:tobill",tb.length>0)}
+   ${k("Outstanding",inrShort(outAmt),od.length+" invoice overdue","invoices:unpaid",od.length>0)}
+   ${k("Billed this month",inrShort(billed),"GST ke saath","invoices")}
+  </div><div class="grid2">`;
+  h+=`<section class="panel"><h2>Aaj ke follow-ups</h2>${miniLeads(due,"Koi follow-up due nahi. Deal mein “Next follow-up” date daalein, woh yahan aayega.")}</section>`;
+  h+=`<section class="panel"><h2>Payment pending</h2>${miniInv(out.slice().sort((a,b)=>(a.due||"9").localeCompare(b.due||"9")),"Koi payment pending nahi.")}</section>`;
+  const max=Math.max(1,...STAGES.map(s=>state.data.leads.filter(l=>l.stage===s).length));
+  h+=`<section class="panel"><h2>Sales pipeline</h2><div class="funnel">${STAGES.map(s=>{const rows=state.data.leads.filter(l=>l.stage===s);const v=rows.reduce((a,l)=>a+num(l.value),0);return `<div class="frow"><span>${s}</span><div class="ftrack"><div class="ffill" style="width:${rows.length/max*100}%"></div></div><span class="num">${rows.length} · ${inrShort(v)}</span></div>`}).join("")}</div><p class="status" style="margin:12px 0 0">Win rate: ${won+lost?Math.round(won/(won+lost)*100)+"%":"—"} (${won} won, ${lost} lost)</p></section>`;
+  h+=`<section class="panel"><h2>Delayed shipments</h2>${miniShips(dl,"Sab shipments time par hain.")}</section>`;
+  return h+"</div>";
+}
+function miniLeads(rows,empty){if(!rows.length)return `<p class="empty">${empty}</p>`;const t=today();
+  return `<ul class="mini">${rows.slice(0,8).map(l=>`<li data-open="leads" data-id="${esc(l.id)}"><div><div class="t">${esc(l.company)}${ex(l)}</div><div class="d">${esc(l.contact||"")}${l.phone?" · "+esc(l.phone):""} ${route(l)}</div></div><div style="text-align:right">${pill(l.stage,STAGE_PILL)}<div class="d ${l.followup<t?"due":""}">${l.followup===t?"Today":fdate(l.followup)}</div></div></li>`).join("")}</ul>`}
+function miniShips(rows,empty){if(!rows.length)return `<p class="empty">${empty}</p>`;
+  return `<ul class="mini">${rows.slice(0,8).map(s=>`<li data-open="shipments" data-id="${esc(s.id)}"><div><div class="t"><span class="lr">${esc(s.lr)}</span> · ${esc(s.customer||"")}${ex(s)}</div><div class="d">${route(s)} ${s.vehicle?" · "+esc(s.vehicle):""}</div></div><div style="text-align:right">${pill(s.status,SHIP_PILL)}<div class="d">ETA ${fdate(s.eta)||"—"}</div></div></li>`).join("")}</ul>`}
+function miniInv(rows,empty){if(!rows.length)return `<p class="empty">${empty}</p>`;const t=today();
+  return `<ul class="mini">${rows.slice(0,8).map(i=>{const c=invCalc(i);const late=i.due&&i.due<t;return `<li data-open="invoices" data-id="${esc(i.id)}"><div><div class="t"><span class="lr">${esc(i.no)}</span> · ${esc(i.customer||"")}${ex(i)}</div><div class="d ${late?"due":""}">${i.due?(late?"Overdue since ":"Due ")+fdate(i.due):"No due date"}</div></div><div style="text-align:right"><b>${inr(c.balance)}</b><div>${pill(i.status,INV_PILL)}</div></div></li>`}).join("")}</ul>`}
+function followupsView(){
+  return head("Follow-ups",`<span class="chip">${dueFollowups().length} due</span>`,addBtn("leads","Add deal"))+`<div class="grid2"><section class="panel"><h2>Due (aaj aur pending)</h2>${miniLeads(dueFollowups(),"Sab follow-ups ho gaye.")}</section><section class="panel"><h2>Upcoming</h2>${miniLeads(upcomingFollowups(),"Koi upcoming follow-up nahi.")}</section></div>`}
+
+function match(r,q){if(!q)return true;q=q.toLowerCase();return Object.values(r).some(v=>typeof v==="string"&&v.toLowerCase().includes(q))}
+const viewSeg=()=>`<div class="seg" role="group" aria-label="View"><button type="button" data-view="board" aria-pressed="${state.leadView==="board"}">Pipeline</button><button type="button" data-view="list" aria-pressed="${state.leadView==="list"}">List</button></div>`;
+function dealsHead(){const open=state.data.leads.filter(isOpen);return head("All deals",`<span class="chip">${state.data.leads.length}</span><span class="chip soft">${inrShort(open.reduce((a,l)=>a+num(l.value),0))} open / month</span>`,addBtn("leads","Add deal"))}
+function boardView(){
+  const t=today();const rows=state.data.leads.filter(r=>match(r,state.q));
+  let h=dealsHead()+`<div class="toolbar">${viewSeg()}<input id="search" type="search" placeholder="Search deals…" value="${esc(state.q)}" aria-label="Search"><span class="spacer"></span><span class="status">Card ko drag karke stage badlein</span></div>`;
+  if(!state.loaded.leads)return h+`<div class="panel"><p class="empty">Data load ho raha hai…</p></div>`;
+  h+=`<div class="board">`+STAGES.map(s=>{const col=rows.filter(l=>(l.stage||"New")===s).sort((a,b)=>num(b.value)-num(a.value));const v=col.reduce((a,l)=>a+num(l.value),0);
+    return `<section class="colm" data-stage="${s}"><div class="chead"><div class="r1"><span class="name">${s}</span><span class="chip soft">${col.length}</span>${state.canWrite?`<button type="button" class="ghost plus" data-add="leads" data-stage="${s}" aria-label="Add deal in ${s}">+</button>`:""}</div><div class="val">Deal value <b>${inrShort(v)}</b></div></div><div class="cbody">${col.length?col.map(l=>{const late=l.followup&&l.followup<=t&&isOpen(l);
+      return `<article class="deal" draggable="${state.canWrite}" data-open="leads" data-id="${esc(l.id)}"><div class="nm">${esc(l.company)}${ex(l)}</div><div class="amt">${l.value?inr(l.value):"—"} <small>/ month</small></div><div class="meta">${route(l)}${l.mode?`<span class="tag">${esc(l.mode)}</span>`:""}${l.load?`<span class="tag">${esc(l.load)}</span>`:""}</div><div class="foot"><span class="${late?"due":""}">${l.followup?(late?"Follow-up due ":"Follow-up ")+fdate(l.followup):"No follow-up"}</span><span>${esc(l.owner||"")}</span></div></article>`}).join(""):`<div class="colempty">Koi deal nahi</div>`}</div></section>`}).join("")+`</div>`;
+  return h;
+}
+function listView(kind){
+  const sc=SCHEMA[kind];let rows=state.data[kind].filter(r=>match(r,state.q));
+  const f=state.filter;const t=today();
+  if(kind==="leads"&&f)rows=f==="open"?rows.filter(isOpen):rows.filter(l=>l.stage===f);
+  if(kind==="shipments"&&f){if(f==="active")rows=rows.filter(s=>ACTIVE_SHIP.includes(s.status));else if(f==="delayed")rows=rows.filter(s=>ACTIVE_SHIP.includes(s.status)&&s.eta&&s.eta<t);else if(f==="tobill")rows=rows.filter(s=>["Delivered","POD received"].includes(s.status));else rows=rows.filter(s=>s.status===f)}
+  if(kind==="invoices"&&f){if(f==="unpaid")rows=rows.filter(invOpen);else if(f==="overdue")rows=rows.filter(i=>invOpen(i)&&i.due&&i.due<t);else rows=rows.filter(i=>i.status===f)}
+  rows.sort((a,b)=>(b.updatedAt||0)-(a.updatedAt||0));
+  const opt=(v,l)=>`<option value="${v}"${f===v?" selected":""}>${l}</option>`;
+  let filt="",hd;
+  if(kind==="leads"){hd=dealsHead();filt=viewSeg()+`<select id="filter" aria-label="Filter by stage"><option value="">All stages</option>${opt("open","Open (not won/lost)")}${STAGES.map(s=>opt(s,s)).join("")}</select>`}
+  else if(kind==="shipments"){hd=head("Shipments",`<span class="chip">${state.data.shipments.length}</span><span class="chip soft">${inTransit().length} active</span>`,addBtn("shipments","Add shipment"));filt=`<select id="filter" aria-label="Filter by status"><option value="">All statuses</option>${opt("active","Active")}${opt("delayed","Delayed")}${opt("tobill","To bill")}${SHIP_STATUS.map(s=>opt(s,s)).join("")}</select>`}
+  else if(kind==="invoices"){const out=outstanding();hd=head("Billing",`<span class="chip">${state.data.invoices.length}</span><span class="chip soft">${inrShort(out.reduce((a,i)=>a+invCalc(i).balance,0))} outstanding</span>`,addBtn("invoices","New invoice"));filt=`<select id="filter" aria-label="Filter by status"><option value="">All invoices</option>${opt("unpaid","Payment pending")}${opt("overdue","Overdue")}${INV_STATUS.map(s=>opt(s,s)).join("")}</select>`}
+  else hd=head("Customers",`<span class="chip">${state.data.customers.length}</span>`,addBtn("customers","Add customer"));
+  let h=hd+`<div class="toolbar">${filt}<input id="search" type="search" placeholder="Search ${sc.title.toLowerCase()}…" value="${esc(state.q)}" aria-label="Search"><span class="spacer"></span>${state.dl?`<button type="button" data-act="csv">Export CSV</button>`:""}</div>`;
+  if(kind==="invoices"&&!company().name&&state.canWrite)h+=`<div class="notice"><p>Invoice par apni company ka naam, GSTIN aur bank details chhapne ke liye <b>Company details</b> bharein.</p><button type="button" data-act="settings">Company details</button></div>`;
+  if(!state.loaded[kind])return h+`<div class="panel"><p class="empty">Data load ho raha hai…</p></div>`;
+  if(!state.data[kind].length)return h+`<div class="panel"><p class="empty">Abhi koi ${sc.one.toLowerCase()} nahi hai. Upar ke button se pehla ${sc.one.toLowerCase()} banayein.</p></div>`;
+  if(!rows.length)return h+`<div class="panel"><p class="empty">Is search/filter se kuch nahi mila.</p></div>`;
+  let hcols,body;
+  if(kind==="leads"){hcols=["Company","Route","Mode","Stage","Value / mo","Follow-up","Owner"];
+    body=rows.map(l=>`<tr data-open="leads" data-id="${esc(l.id)}"><td data-l="Company"><div><b>${esc(l.company)}</b>${ex(l)}<span class="sub">${esc(l.contact||"")}${l.phone?" · "+esc(l.phone):""}</span></div></td><td data-l="Route"><div>${route(l)||"—"}</div></td><td data-l="Mode"><div>${esc(l.mode||"")}${l.load?`<span class="sub">${esc(l.load)}</span>`:""}</div></td><td data-l="Stage"><div>${pill(l.stage,STAGE_PILL)}</div></td><td data-l="Value"><div>${l.value?inr(l.value):"—"}</div></td><td data-l="Follow-up"><div class="${l.followup&&l.followup<=t&&isOpen(l)?"due":""}">${fdate(l.followup)||"—"}</div></td><td data-l="Owner"><div>${esc(l.owner||"—")}</div></td></tr>`)}
+  else if(kind==="customers"){hcols=["Company","Contact","City","Terms","Shipments","Billed","Outstanding"];
+    const same=(a,b)=>(a||"").trim().toLowerCase()===(b||"").trim().toLowerCase();
+    body=rows.map(c=>{const sh=state.data.shipments.filter(s=>same(s.customer,c.company));const inv=state.data.invoices.filter(i=>same(i.customer,c.company)&&i.status!=="Cancelled"&&i.status!=="Draft");const bil=inv.reduce((a,i)=>a+invCalc(i).total,0);const bal=inv.filter(invOpen).reduce((a,i)=>a+invCalc(i).balance,0);
+      return `<tr data-open="customers" data-id="${esc(c.id)}"><td data-l="Company"><div><b>${esc(c.company)}</b>${ex(c)}${c.gstin?`<span class="sub">${esc(c.gstin)}</span>`:""}</div></td><td data-l="Contact"><div>${esc(c.contact||"—")}${c.phone?`<span class="sub">${esc(c.phone)}</span>`:""}</div></td><td data-l="City"><div>${esc(c.city||"—")}</div></td><td data-l="Terms"><div>${esc(c.terms||"—")}</div></td><td data-l="Shipments"><div>${sh.length}</div></td><td data-l="Billed"><div>${bil?inr(bil):"—"}</div></td><td data-l="Outstanding"><div class="${bal?"due":""}">${bal?inr(bal):"—"}</div></td></tr>`})}
+  else if(kind==="shipments"){hcols=["LR no.","Customer","Route","Vehicle","Dispatch","ETA","Status","Freight"];
+    body=rows.map(s=>{const late=ACTIVE_SHIP.includes(s.status)&&s.eta&&s.eta<t;return `<tr data-open="shipments" data-id="${esc(s.id)}"><td data-l="LR no."><div><span class="lr">${esc(s.lr)}</span>${ex(s)}</div></td><td data-l="Customer"><div>${esc(s.customer||"—")}</div></td><td data-l="Route"><div>${route(s)||"—"}<span class="sub">${esc(s.mode||"")}</span></div></td><td data-l="Vehicle"><div>${esc(s.vehicle||"—")}${s.driver?`<span class="sub">${esc(s.driver)}</span>`:""}</div></td><td data-l="Dispatch"><div>${fdate(s.dispatch)||"—"}</div></td><td data-l="ETA"><div class="${late?"due":""}">${fdate(s.eta)||"—"}${late?" · late":""}</div></td><td data-l="Status"><div>${pill(s.status,SHIP_PILL)}${s.invoice?`<span class="sub">${esc(s.invoice)}</span>`:""}</div></td><td data-l="Freight"><div>${s.freight?inr(s.freight):"—"}</div></td></tr>`})}
+  else{hcols=["Invoice no.","Date","Customer","LR nos.","Total","Received","Balance","Due","Status"];
+    body=rows.map(i=>{const c=invCalc(i);const late=invOpen(i)&&i.due&&i.due<t;return `<tr data-open="invoices" data-id="${esc(i.id)}"><td data-l="Invoice"><div><span class="lr">${esc(i.no)}</span>${ex(i)}</div></td><td data-l="Date"><div>${fdate(i.date)||"—"}</div></td><td data-l="Customer"><div>${esc(i.customer||"—")}</div></td><td data-l="LR nos."><div class="lr">${esc(i.lrs||"—")}</div></td><td data-l="Total"><div><b>${inr(c.total)}</b>${c.gst?`<span class="sub">incl. GST ${inr(c.gst)}</span>`:""}</div></td><td data-l="Received"><div>${c.received?inr(c.received):"—"}</div></td><td data-l="Balance"><div class="${invOpen(i)&&c.balance?"due":""}">${i.status==="Cancelled"?"—":inr(c.balance)}</div></td><td data-l="Due"><div class="${late?"due":""}">${fdate(i.due)||"—"}${late?" · overdue":""}</div></td><td data-l="Status"><div>${pill(i.status,INV_PILL)}</div></td></tr>`})}
+  return h+`<div class="tablebox"><table class="cards"><thead><tr>${hcols.map(x=>`<th>${x}</th>`).join("")}</tr></thead><tbody>${body.join("")}</tbody></table></div><p class="status">${rows.length} of ${state.data[kind].length}</p>`;
+}
+
+/* ---------- drawer form ---------- */
+let editing=null,confirmDel=false;
+function defaults(kind){const t=today();
+  if(kind==="leads")return{stage:"New",followup:t};
+  if(kind==="shipments")return{status:"Booked",dispatch:t,mode:"Road"};
+  if(kind==="invoices")return{no:nextInvNo(),date:t,due:addDays(30),status:"Sent",gstRate:"0% (RCM / exempt)",gstType:"CGST + SGST"};
+  if(kind==="settings")return{name:"Tech Source Logistics",prefix:"TSL"};
+  return{}}
+function openForm(kind,id,preset,extra){
+  const sc=SCHEMA[kind];const rec=id?state.data[kind].find(r=>r.id===id):null;
+  if(id&&!rec&&kind!=="settings")return;
+  editing=Object.assign({kind,id:id||null},extra||{});confirmDel=false;
+  const v=Object.assign({},defaults(kind),preset||{},rec||{});
+  const ro=!state.canWrite||(kind==="settings"&&!isOwner());
+  const fields=sc.fields.map(([k,l,type,o])=>{o=o||{};const val=v[k]==null?"":v[k];const idf="f_"+k;let input;
+    if(type==="select")input=`<select id="${idf}" name="${k}"${ro?" disabled":""}><option value=""></option>${o.opts.map(x=>`<option${String(val)===x?" selected":""}>${esc(x)}</option>`).join("")}</select>`;
+    else if(type==="textarea")input=`<textarea id="${idf}" name="${k}"${ro?" readonly":""}>${esc(val)}</textarea>`;
+    else input=`<input id="${idf}" name="${k}" type="${type}"${type==="number"?' min="0" step="any" inputmode="decimal"':""}${o.list?` list="${o.list}"`:""} value="${esc(val)}"${o.req?" required":""}${ro?" readonly":""}>`;
+    return `<div class="f${o.full?" full":""}"><label for="${idf}">${l}${o.req?" *":""}</label>${input}</div>`}).join("");
+  const b=[];
+  if(rec&&kind!=="settings"){const wa=waLink(rec.phone||rec.driverPhone);
+    if(wa)b.push(`<a class="btn" href="${wa}" target="_blank" rel="noopener">WhatsApp</a>`);
+    if(kind==="leads"&&state.canWrite){b.push(`<button type="button" data-act="fu" data-days="1">Follow-up kal</button>`,`<button type="button" data-act="fu" data-days="3">+3 din</button>`,`<button type="button" data-act="fu" data-days="7">+1 hafta</button>`);
+      if(!state.data.customers.some(c=>(c.company||"").toLowerCase()===(rec.company||"").toLowerCase()))b.push(`<button type="button" data-act="convert">Won → Customer banao</button>`)}
+    if(kind==="customers"&&state.canWrite)b.push(`<button type="button" data-act="newShip">New shipment</button>`,`<button type="button" data-act="newInv">New invoice</button>`);
+    if(kind==="shipments"&&state.canWrite&&!rec.invoice&&rec.status!=="Cancelled")b.push(`<button type="button" class="primary" data-act="billShip">Invoice banao</button>`);
+    if(kind==="invoices"){if(state.dl)b.push(`<button type="button" class="primary" data-act="dlInv">Print / PDF invoice</button>`);
+      if(state.canWrite&&invOpen(rec))b.push(`<button type="button" data-act="markPaid">Mark fully paid</button>`)}}
+  const quick=b.length?`<div class="quick">${b.join("")}</div>`:"";
+  const meta=rec&&rec.updatedAt?`<p class="status">Last updated ${new Date(rec.updatedAt).toLocaleString("en-IN",{day:"numeric",month:"short",hour:"numeric",minute:"2-digit"})}</p>`:"";
+  const ttl=kind==="settings"?"Company details":rec?esc(rec.company||rec.lr||rec.no||sc.one):"New "+sc.one.toLowerCase();
+  const canDel=rec&&state.canWrite&&kind!=="settings"&&(kind!=="invoices"||isOwner());
+  $("#layer").innerHTML=`<div class="scrim" data-act="close"></div><form class="drawer" id="form" novalidate aria-label="${sc.one} form"><div class="dhead"><h2>${ttl}</h2><button type="button" class="ghost" data-act="close" aria-label="Close">✕</button></div><div class="dbody">${quick}<div class="fgrid">${fields}</div>${kind==="invoices"?`<div class="calc" id="calc"></div>`:""}${kind==="settings"?`<p class="status" style="margin-top:14px">Ye details har invoice ke upar aur neeche chhapti hain.</p>`:""}${meta}<datalist id="custList">${state.data.customers.map(c=>`<option value="${esc(c.company)}"></option>`).join("")}</datalist></div><div class="dfoot">${canDel?`<button type="button" class="danger" data-act="del" id="delBtn">Delete</button>`:""}<span class="spacer"></span><button type="button" data-act="close">${ro?"Close":"Cancel"}</button>${ro?"":`<button type="submit" class="primary">Save</button>`}</div></form>`;
+  if(kind==="invoices")updateCalc();
+  const first=$("#form input:not([readonly]),#form select");if(first&&!rec)first.focus();
+}
+function closeForm(){$("#layer").innerHTML="";editing=null;render()}
+function readForm(){const fd=new FormData($("#form"));const o={};SCHEMA[editing.kind].fields.forEach(([k,,type])=>{let v=(fd.get(k)||"").toString().trim();if(type==="number")v=v===""?"":Number(v);o[k]=v});return o}
+function updateCalc(){const box=$("#calc");if(!box||!editing)return;const o=readForm();const c=invCalc(o);const half=inr(c.gst/2);
+  box.innerHTML=`<div><span>Taxable value</span><span>${inr(c.taxable)}</span></div>`+(c.rate?(o.gstType==="IGST"?`<div><span>IGST ${c.rate}%</span><span>${inr(c.gst)}</span></div>`:`<div><span>CGST ${c.rate/2}%</span><span>${half}</span></div><div><span>SGST ${c.rate/2}%</span><span>${half}</span></div>`):`<div><span>GST</span><span>Nil / RCM</span></div>`)+`<div class="tot"><span>Invoice total</span><span>${inr(c.total)}</span></div><div><span>Received</span><span>${inr(c.received)}</span></div><div class="bal"><span>Balance</span><span>${inr(c.balance)}</span></div>`}
+
+async function save(){
+  const {kind,id}=editing;const sc=SCHEMA[kind];const o=readForm();
+  const req=sc.fields.find(f=>f[3]&&f[3].req);if(req&&!o[req[0]]){toast(req[1]+" zaroori hai");$("#f_"+req[0]).focus();return}
+  o.updatedAt=Date.now();
+  const old=id?state.data[kind].find(r=>r.id===id):null;
+  if(old){o.createdAt=old.createdAt||o.updatedAt;if(old.example)o.example=true}else o.createdAt=o.updatedAt;
+  if(kind==="invoices"){const c=invCalc(o);o.total=c.total;
+    if(o.status!=="Cancelled"&&o.status!=="Draft"&&c.total>0){if(c.received>=c.total)o.status="Paid";else if(c.received>0)o.status="Partly paid";else if(o.status==="Paid"||o.status==="Partly paid")o.status="Sent"}
+    if(!id&&state.data.invoices.some(i=>i.no===o.no)){toast("Ye invoice no. pehle se hai");$("#f_no").focus();return}}
+  const ship=editing.ship;
+  try{
+    const ref=id?state.db.collection(kind).doc(id):state.db.collection(kind).doc();
+    await ref.set(o);
+    if(kind==="invoices"&&ship&&!id){const s=state.data.shipments.find(r=>r.id===ship);if(s)await state.db.collection("shipments").doc(ship).update({status:"Billed",invoice:o.no,updatedAt:Date.now()})}
+    if(kind==="invoices"&&o.status==="Paid"){for(const s of state.data.shipments.filter(s=>s.invoice===o.no&&s.status==="Billed"))await state.db.collection("shipments").doc(s.id).update({status:"Paid",updatedAt:Date.now()})}
+    closeForm();toast(sc.one+" saved");
+  }catch(e){handleWriteErr(e)}
+}
+function handleWriteErr(e){console.error(e);
+  const m=(e&&e.message)||"";
+  if(/row-level security|permission denied/i.test(m))return toast("Is kaam ki permission nahi hai");
+  if(/duplicate key/i.test(m))return toast("Ye number pehle se maujood hai");
+  if(/fetch|network/i.test(m))return toast("Internet check karein, save nahi hua");
+  toast("Save nahi hua: "+(m||"dobara try karein"))}
+async function del(){
+  if(!confirmDel){confirmDel=true;const b=$("#delBtn");if(b)b.textContent="Pakka delete karein?";return}
+  const {kind,id}=editing;try{await state.db.collection(kind).doc(id).delete();closeForm();toast("Deleted")}catch(e){handleWriteErr(e)}
+}
+async function setFollowup(days){const {id}=editing;const v=addDays(days);
+  const inp=$("#f_followup");if(inp)inp.value=v;const st=$("#f_stage");
+  try{const patch={followup:v,updatedAt:Date.now()};const rec=state.data.leads.find(r=>r.id===id);if(rec&&rec.stage==="New"){patch.stage="Contacted";if(st)st.value="Contacted"}
+    await state.db.collection("leads").doc(id).update(patch);toast("Next follow-up: "+fdate(v))}catch(e){handleWriteErr(e)}}
+async function convert(){const {id}=editing;const l=state.data.leads.find(r=>r.id===id);if(!l)return;
+  try{const now=Date.now();const c={company:l.company,contact:l.contact||"",phone:l.phone||"",email:l.email||"",city:l.from||"",gstin:"",address:"",terms:"",rate:"",notes:(l.notes||""),createdAt:now,updatedAt:now};if(l.example)c.example=true;
+    await state.db.collection("customers").doc().set(c);
+    if(l.stage!=="Won")await state.db.collection("leads").doc(id).update({stage:"Won",updatedAt:now});
+    closeForm();toast(l.company+" ab customer hai");state.tab="customers";state.filter="";state.q="";render()}catch(e){handleWriteErr(e)}}
+async function markPaid(){const i=state.data.invoices.find(r=>r.id===editing.id);if(!i)return;const c=invCalc(i);
+  try{await state.db.collection("invoices").doc(i.id).update({received:c.total,status:"Paid",updatedAt:Date.now()});
+    for(const s of state.data.shipments.filter(s=>s.invoice===i.no&&s.status==="Billed"))await state.db.collection("shipments").doc(s.id).update({status:"Paid",updatedAt:Date.now()});
+    closeForm();toast(i.no+" paid")}catch(e){handleWriteErr(e)}}
+async function moveStage(id,stage){const l=state.data.leads.find(r=>r.id===id);if(!l||l.stage===stage)return;
+  try{await state.db.collection("leads").doc(id).update({stage,updatedAt:Date.now()});toast(l.company+" → "+stage)}catch(e){handleWriteErr(e)}}
+async function clearExamples(){
+  const btn=document.querySelector('[data-act="clearEx"]');if(btn&&!btn.dataset.sure){btn.dataset.sure="1";btn.textContent="Pakka hatayein?";return}
+  try{for(const k of DATA_KINDS)for(const r of state.data[k].filter(r=>r.example))await state.db.collection(k).doc(r.id).delete();toast("Example data hata diya")}catch(e){handleWriteErr(e)}}
+function saveFile(filename,text,type){const url=URL.createObjectURL(new Blob([text],{type}));const a=document.createElement("a");a.href=url;a.download=filename;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000)}
+function exportCsv(){
+  const kind=state.tab;const sc=SCHEMA[kind];if(!sc)return;const cols=sc.fields.map(f=>f[0]);
+  const q=v=>{v=v==null?"":String(v);if(/^[=+\-@]/.test(v))v="'"+v;return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
+  const lines=[sc.fields.map(f=>q(f[1])).join(",")].concat(state.data[kind].map(r=>cols.map(c=>q(r[c])).join(",")));
+  saveFile(`tech-source-${kind}-${today()}.csv`,"﻿"+lines.join("\n"),"text/csv")}
+function invoiceHtml(i){const co=company();const c=invCalc(i);const cust=state.data.customers.find(x=>(x.company||"").trim().toLowerCase()===(i.customer||"").trim().toLowerCase())||{};
+  const nl=s=>esc(s).replace(/\n/g,"<br>");const m=n=>num(n).toLocaleString("en-IN",{minimumFractionDigits:2,maximumFractionDigits:2});
+  const tax=c.rate?(i.gstType==="IGST"?`<tr><td>IGST @ ${c.rate}%</td><td class="r">${m(c.gst)}</td></tr>`:`<tr><td>CGST @ ${c.rate/2}%</td><td class="r">${m(c.gst/2)}</td></tr><tr><td>SGST @ ${c.rate/2}%</td><td class="r">${m(c.gst/2)}</td></tr>`):`<tr><td>GST</td><td class="r">Nil</td></tr>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Invoice ${esc(i.no)}</title><style>
+body{font:13px/1.5 Arial,Helvetica,sans-serif;color:#14213a;margin:0;background:#eef1f5}.pg{max-width:800px;margin:24px auto;background:#fff;padding:40px;border:1px solid #d5dbe3}
+h1{font-size:24px;margin:0;letter-spacing:.04em}.top{display:flex;justify-content:space-between;gap:24px;border-bottom:3px solid #16305c;padding-bottom:16px}.co b{font-size:18px}
+.muted{color:#5b6b82}.two{display:flex;justify-content:space-between;gap:24px;margin:20px 0}.two>div{flex:1}.lbl{font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:#5b6b82;margin-bottom:2px}
+table{width:100%;border-collapse:collapse}th{background:#16305c;color:#fff;text-align:left;padding:8px 10px;font-size:11px;letter-spacing:.06em;text-transform:uppercase}td{padding:8px 10px;border-bottom:1px solid #d5dbe3;vertical-align:top}.r{text-align:right;white-space:nowrap}
+.sum{width:320px;margin-left:auto;margin-top:8px}.sum .tot td{font-weight:bold;font-size:15px;border-top:2px solid #16305c;border-bottom:0}.foot{display:flex;justify-content:space-between;gap:24px;margin-top:28px}.sign{text-align:right;margin-top:56px}
+.note{margin-top:14px;padding:8px 10px;background:#fdf3dc;border-left:3px solid #e8a317}
+@media print{body{background:#fff}.pg{border:0;margin:0;max-width:none;padding:0}}</style></head><body><div class="pg">
+<div class="top"><div class="co"><b>${esc(co.name||"Tech Source Logistics")}</b><div class="muted">${nl(co.address||"")}</div><div class="muted">${[co.phone,co.email].filter(Boolean).map(esc).join(" · ")}</div><div>${co.gstin?"GSTIN: "+esc(co.gstin):""}${co.pan?" &nbsp; PAN: "+esc(co.pan):""}</div></div>
+<div style="text-align:right"><h1>TAX INVOICE</h1><div><b>${esc(i.no)}</b></div><div class="muted">Date: ${esc(fdateLong(i.date))}</div>${i.due?`<div class="muted">Due: ${esc(fdateLong(i.due))}</div>`:""}</div></div>
+<div class="two"><div><div class="lbl">Bill to</div><b>${esc(i.customer||"")}</b><div class="muted">${nl(cust.address||cust.city||"")}</div>${i.gstin||cust.gstin?`<div>GSTIN: ${esc(i.gstin||cust.gstin)}</div>`:""}</div><div style="text-align:right">${i.lrs?`<div class="lbl">LR / Docket nos.</div><div>${esc(i.lrs)}</div>`:""}</div></div>
+<table><thead><tr><th>Description</th><th>SAC</th><th class="r">Amount (₹)</th></tr></thead><tbody><tr><td>${esc(i.desc||"Freight / transportation charges")}</td><td>9965</td><td class="r">${m(i.amount)}</td></tr>${num(i.other)?`<tr><td>Other charges</td><td></td><td class="r">${m(i.other)}</td></tr>`:""}</tbody></table>
+<table class="sum"><tr><td>Taxable value</td><td class="r">${m(c.taxable)}</td></tr>${tax}<tr class="tot"><td>Total</td><td class="r">₹ ${m(c.total)}</td></tr>${c.received?`<tr><td>Received</td><td class="r">${m(c.received)}</td></tr><tr><td><b>Balance due</b></td><td class="r"><b>₹ ${m(c.balance)}</b></td></tr>`:""}</table>
+<p><span class="lbl">Amount in words</span><br>Rupees ${esc(words(c.total))} Only</p>
+${c.rate?"":`<div class="note">GST payable by the recipient under reverse charge, where applicable.</div>`}
+<div class="foot"><div>${co.bank?`<div class="lbl">Bank details</div><div>${nl(co.bank)}</div>`:""}${co.terms?`<div class="lbl" style="margin-top:12px">Terms</div><div class="muted">${nl(co.terms)}</div>`:""}${i.notes?`<div class="lbl" style="margin-top:12px">Notes</div><div class="muted">${nl(i.notes)}</div>`:""}</div><div class="sign">For <b>${esc(co.name||"Tech Source Logistics")}</b><br><br><br><span class="muted">Authorised signatory</span></div></div>
+</div></body></html>`}
+function downloadInvoice(){const i=state.data.invoices.find(r=>r.id===editing.id);if(!i)return;
+  const html=invoiceHtml(i).replace("</body>","<scr"+"ipt>window.onload=function(){setTimeout(function(){window.print()},250)}</scr"+"ipt></body>");
+  const w=window.open("","_blank");
+  if(w){w.document.open();w.document.write(html);w.document.close()}
+  else saveFile("Invoice-"+String(i.no).replace(/[^A-Za-z0-9_-]+/g,"-")+".html",invoiceHtml(i),"text/html")}
+
+/* ---------- events ---------- */
+function go(tab,filter){state.tab=tab;state.filter=filter||"";state.q="";if(tab==="leads"&&filter)state.leadView="list";render();window.scrollTo(0,0)}
+document.addEventListener("click",e=>{
+  const tab=e.target.closest("[data-tab]");if(tab)return go(tab.dataset.tab);
+  const g=e.target.closest("[data-go]");if(g){const [t,f]=g.dataset.go.split(":");return go(t,f)}
+  const vw=e.target.closest("[data-view]");if(vw){state.leadView=vw.dataset.view;state.filter="";try{localStorage.setItem("ts-leadview",state.leadView)}catch(_){}return render()}
+  const add=e.target.closest("[data-add]");if(add)return openForm(add.dataset.add,null,add.dataset.stage?{stage:add.dataset.stage}:null);
+  const act=e.target.closest("[data-act]");if(act){const a=act.dataset.act;
+    if(a==="close")return closeForm();if(a==="del")return del();if(a==="fu")return setFollowup(+act.dataset.days);if(a==="convert")return convert();
+    if(a==="clearEx")return clearExamples();if(a==="csv")return exportCsv();if(a==="settings")return openForm("settings","company");
+    if(a==="dlInv")return downloadInvoice();if(a==="signout")return signOut();if(a==="toggleActive")return setProfile(act.dataset.id,{active:!((state.team.find(p=>p.id===act.dataset.id)||{}).active)});if(a==="markPaid")return markPaid();
+    if(a==="newShip"||a==="newInv"){const c=state.data.customers.find(r=>r.id===editing.id);closeForm();if(!c)return;
+      return a==="newShip"?openForm("shipments",null,{customer:c.company}):openForm("invoices",null,{customer:c.company,gstin:c.gstin||""})}
+    if(a==="billShip"){const s=state.data.shipments.find(r=>r.id===editing.id);closeForm();if(!s)return;const c=state.data.customers.find(x=>(x.company||"").toLowerCase()===(s.customer||"").toLowerCase())||{};
+      const days=parseInt(c.terms,10);
+      return openForm("invoices",null,{customer:s.customer||"",gstin:c.gstin||"",lrs:s.lr,amount:s.freight||"",desc:"Freight charges"+(s.from||s.to?`: ${s.from||""} to ${s.to||""}`:"")+(s.vehicle?`, vehicle ${s.vehicle}`:""),due:addDays(isNaN(days)?30:days)},{ship:s.id})}
+    return}
+  const op=e.target.closest("[data-open]");if(op)openForm(op.dataset.open,op.dataset.id);
+});
+document.addEventListener("submit",e=>{if(e.target.id==="form"){e.preventDefault();save()}});
+document.addEventListener("input",e=>{
+  if(e.target.id==="search"){state.q=e.target.value;render();return}
+  if(editing&&editing.kind==="invoices"&&e.target.closest("#form")){
+    if(e.target.id==="f_customer"){const c=state.data.customers.find(x=>(x.company||"").toLowerCase()===e.target.value.trim().toLowerCase());const g=$("#f_gstin");if(c&&c.gstin&&g&&!g.value)g.value=c.gstin}
+    updateCalc()}
+});
+document.addEventListener("change",e=>{if(e.target.dataset&&e.target.dataset.roleId)return setProfile(e.target.dataset.roleId,{role:e.target.value});if(e.target.id==="filter"){state.filter=e.target.value;render()}else if(editing&&editing.kind==="invoices"&&e.target.closest("#form"))updateCalc()});
+document.addEventListener("keydown",e=>{if(e.key==="Escape"&&editing)closeForm()});
+/* drag and drop between pipeline stages */
+document.addEventListener("dragstart",e=>{const d=e.target.closest&&e.target.closest(".deal");if(!d)return;dragId=d.dataset.id;d.classList.add("dragging");try{e.dataTransfer.setData("text/plain",dragId);e.dataTransfer.effectAllowed="move"}catch(_){}});
+document.addEventListener("dragend",()=>{dragId=null;document.querySelectorAll(".dragging,.over").forEach(n=>n.classList.remove("dragging","over"))});
+document.addEventListener("dragover",e=>{const c=e.target.closest&&e.target.closest(".colm");if(!c||!dragId)return;e.preventDefault();document.querySelectorAll(".colm.over").forEach(n=>n!==c&&n.classList.remove("over"));c.classList.add("over")});
+document.addEventListener("drop",e=>{const c=e.target.closest&&e.target.closest(".colm");if(!c||!dragId)return;e.preventDefault();const id=dragId;dragId=null;moveStage(id,c.dataset.stage)});
+
+/* ---------- data layer ---------- */
+/* Two backends behind one small API: "demo" keeps data in this browser, "cloud" uses Supabase (Postgres + login). */
+let sb=null;
+const DEMO_KEY="ts-crm-demo-v1";
+const COL={leads:{from:"origin",to:"destination"},shipments:{from:"origin",to:"destination"},invoices:{no:"invoice_no",desc:"description"}};
+const snake=k=>k.replace(/[A-Z]/g,m=>"_"+m.toLowerCase());
+const colName=(kind,k)=>(COL[kind]&&COL[kind][k])||snake(k);
+const uid=()=>(crypto.randomUUID?crypto.randomUUID():"id-"+Date.now().toString(36)+Math.random().toString(36).slice(2,10));
+function setSync(t){state.sync=t;const s=$("#sync");if(s)s.textContent=t}
+function refresh(){if(!editing)render();else renderSide()}
+
+function toRow(kind,o){const types={};SCHEMA[kind].fields.forEach(f=>types[f[0]]=f[2]);const r={};
+  for(const k in o){
+    if(k==="createdAt"||k==="updatedAt"){r[snake(k)]=new Date(o[k]).toISOString();continue}
+    if(k==="total"&&kind==="invoices"){r.total=num(o[k]);continue}
+    if(!(k in types))continue;
+    let v=o[k];if(v===""||v==null)v=null;else if(types[k]==="number")v=Number(v);
+    r[colName(kind,k)]=v}
+  return r}
+function fromRow(kind,row){const o={id:row.id};
+  SCHEMA[kind].fields.forEach(f=>{const v=row[colName(kind,f[0])];o[f[0]]=v==null?"":(f[2]==="number"?Number(v):v)});
+  o.createdAt=row.created_at?Date.parse(row.created_at):0;o.updatedAt=row.updated_at?Date.parse(row.updated_at):0;
+  if(kind==="invoices"&&row.total!=null)o.total=Number(row.total);
+  return o}
+
+function applyLocal(kind,id,o,merge){const arr=state.data[kind];const i=arr.findIndex(r=>r.id===id);
+  if(o===null){if(i>=0)arr.splice(i,1)}
+  else if(i>=0)arr[i]=merge?Object.assign({},arr[i],o):Object.assign({id},o);
+  else arr.push(Object.assign({id},o));
+  if(state.mode==="demo"){try{localStorage.setItem(DEMO_KEY,JSON.stringify(state.data))}catch(_){}}
+  refresh()}
+const demoBackend={
+  async set(kind,id,o){applyLocal(kind,id,o,false)},
+  async update(kind,id,p){applyLocal(kind,id,p,true)},
+  async remove(kind,id){applyLocal(kind,id,null)}};
+const cloudBackend={
+  async set(kind,id,o){const {error}=await sb.from(kind).upsert(Object.assign({id},toRow(kind,o)));if(error)throw error;applyLocal(kind,id,o,false)},
+  async update(kind,id,p){const {error}=await sb.from(kind).update(toRow(kind,p)).eq("id",id);if(error)throw error;applyLocal(kind,id,p,true)},
+  async remove(kind,id){const {error}=await sb.from(kind).delete().eq("id",id);if(error)throw error;applyLocal(kind,id,null)}};
+function makeDb(backend){return{collection(kind){return{doc(id){id=id||uid();return{
+  set:o=>backend.set(kind,id,o),update:p=>backend.update(kind,id,p),delete:()=>backend.remove(kind,id)}}}}}}
+
+/* ---------- demo mode ---------- */
+function demoSeed(){const now=Date.now(),t=today();const e=(o,i)=>Object.assign({example:true,createdAt:now-i*1000,updatedAt:now-i*1000},o);
+  return{settings:[],
+   leads:[
+    e({id:"ex-l1",company:"Shree Ganesh Textiles",contact:"Ramesh Patel",phone:"9800000001",from:"Surat",to:"Delhi",mode:"Road",load:"FTL",stage:"Quote sent",value:180000,source:"IndiaMART",followup:t,owner:"Sales",notes:"Monthly 6-8 trucks."},1),
+    e({id:"ex-l2",company:"Apex Pharma Distributors",contact:"Neha Sharma",phone:"9800000002",from:"Ahmedabad",to:"Bengaluru",mode:"Air",load:"Parcel",stage:"Negotiation",value:95000,source:"Referral",followup:addDays(-2),owner:"Sales",notes:"Cold chain chahiye."},2),
+    e({id:"ex-l3",company:"Metro Auto Parts",contact:"Imran Khan",phone:"9800000003",from:"Pune",to:"Chennai",mode:"Road",load:"PTL / LTL",stage:"New",value:60000,source:"Phone call",followup:addDays(2),owner:"Sales",notes:""},3),
+    e({id:"ex-l4",company:"Sunrise Electronics",contact:"Anil Mehta",phone:"9800000006",from:"Delhi",to:"Kolkata",mode:"Rail",load:"Container",stage:"Contacted",value:220000,source:"Website",followup:addDays(1),owner:"Sales",notes:""},4),
+    e({id:"ex-l5",company:"Kaveri Foods Pvt Ltd",contact:"Suresh Iyer",phone:"9800000004",from:"Mumbai",to:"Delhi",mode:"Road",load:"FTL",stage:"Won",value:168000,source:"Referral",followup:"",owner:"Sales",notes:""},5)],
+   customers:[e({id:"ex-c1",company:"Kaveri Foods Pvt Ltd",contact:"Suresh Iyer",phone:"9800000004",email:"",city:"Mumbai",gstin:"27ABCDE1234F1Z5",address:"Andheri East, Mumbai",terms:"30 days",rate:"₹42,000 per FTL Mumbai-Delhi",notes:""},6)],
+   shipments:[
+    e({id:"ex-s1",lr:"TSL-24871",customer:"Kaveri Foods Pvt Ltd",from:"Mumbai",to:"Delhi",mode:"Road",status:"In transit",vehicle:"MH04 AB 1234",driver:"Rajesh",driverPhone:"9800000005",weight:"9 MT",dispatch:addDays(-5),eta:addDays(-1),freight:42000,invoice:"",notes:""},7),
+    e({id:"ex-s2",lr:"TSL-24860",customer:"Kaveri Foods Pvt Ltd",from:"Mumbai",to:"Jaipur",mode:"Road",status:"Delivered",vehicle:"MH04 CD 5678",driver:"Mahesh",driverPhone:"",weight:"7 MT",dispatch:addDays(-8),eta:addDays(-5),freight:36000,invoice:"",notes:"POD aana baaki"},8)],
+   invoices:[
+    e({id:"ex-i1",no:"TSL/DEMO/001",date:addDays(-23),customer:"Kaveri Foods Pvt Ltd",gstin:"27ABCDE1234F1Z5",lrs:"TSL-24790",desc:"Freight charges: Mumbai to Delhi",amount:42000,other:1500,gstRate:"12%",gstType:"CGST + SGST",due:addDays(-3),status:"Partly paid",received:20000,payRef:"",notes:"",total:48720},9),
+    e({id:"ex-i2",no:"TSL/DEMO/002",date:addDays(-7),customer:"Kaveri Foods Pvt Ltd",gstin:"27ABCDE1234F1Z5",lrs:"TSL-24833",desc:"Freight charges: Mumbai to Pune",amount:18000,other:"",gstRate:"0% (RCM / exempt)",gstType:"CGST + SGST",due:addDays(23),status:"Sent",received:"",payRef:"",notes:"",total:18000},10)]}}
+function startDemo(){state.mode="demo";let d=null;
+  try{d=JSON.parse(localStorage.getItem(DEMO_KEY)||"null")}catch(_){}
+  if(!d||!d.leads)d=demoSeed();
+  KINDS.forEach(k=>{state.data[k]=Array.isArray(d[k])?d[k]:[];state.loaded[k]=true});
+  state.db=makeDb(demoBackend);setSync("Demo mode");showApp();render()}
+
+/* ---------- cloud mode: login, team, live data ---------- */
+const gate=()=>$("#gate");
+function showApp(){gate().hidden=true;$("#app").hidden=false}
+function showGate(view,msg){$("#app").hidden=true;const g=gate();g.hidden=false;
+  if(view==="pending"){g.innerHTML=`<div class="gbox"><div class="brand"><div class="mark">TS</div><div><b>Tech Source</b><small>Logistics CRM</small></div></div><h2>Approval ka intezaar</h2><p>Aapka account ban gaya hai. Owner ke approve karte hi aapko CRM dikhne lagega.</p><p class="status">${esc(state.user?state.user.email:"")}</p><div class="grow2"><button type="button" class="primary" data-act="recheck">Dobara check karein</button><button type="button" data-act="signout">Sign out</button></div></div>`;return}
+  const up=view==="signup";
+  g.innerHTML=`<form class="gbox" id="authForm" novalidate><div class="brand"><div class="mark">TS</div><div><b>Tech Source</b><small>Logistics CRM</small></div></div><h2>${up?"Naya account banayein":"Sign in"}</h2>${up?`<div class="f"><label for="a_name">Aapka naam</label><input id="a_name" name="name" autocomplete="name"></div>`:""}<div class="f"><label for="a_email">Email</label><input id="a_email" name="email" type="email" autocomplete="email" required></div><div class="f"><label for="a_pass">Password</label><input id="a_pass" name="password" type="password" autocomplete="${up?"new-password":"current-password"}" minlength="8" required></div><p class="gmsg" id="gmsg" role="status">${esc(msg||"")}</p><button type="submit" class="primary">${up?"Create account":"Sign in"}</button><button type="button" class="ghost" data-act="${up?"toLogin":"toSignup"}">${up?"Pehle se account hai? Sign in":"Naya staff? Create account"}</button></form>`;
+  const f=$("#a_email");if(f)f.focus()}
+async function onAuthSubmit(form){const fd=new FormData(form);const email=(fd.get("email")||"").toString().trim(),password=(fd.get("password")||"").toString();const msg=$("#gmsg");
+  if(!email||password.length<8){msg.textContent="Email aur kam se kam 8 akshar ka password daalein.";return}
+  msg.textContent="Please wait…";
+  try{
+    if(form.querySelector("#a_name")){const {data,error}=await sb.auth.signUp({email,password,options:{data:{full_name:(fd.get("name")||"").toString().trim()}}});if(error)throw error;
+      if(data.session)await enter(data.session.user);else showGate("login","Account ban gaya. Apne email mein aaye link se confirm karein, phir sign in karein.")}
+    else{const {data,error}=await sb.auth.signInWithPassword({email,password});if(error)throw error;await enter(data.user)}
+  }catch(e){const m=$("#gmsg");if(m)m.textContent=/invalid login/i.test(e.message||"")?"Email ya password galat hai.":(e.message||"Sign in nahi hua.")}}
+async function signOut(){try{await sb.auth.signOut()}catch(_){}location.reload()}
+async function loadKind(k){const {data,error}=await sb.from(k).select("*");if(error)throw error;state.data[k]=data.map(r=>fromRow(k,r));state.loaded[k]=true}
+async function loadTeam(){if(!isOwner())return;const {data,error}=await sb.from("profiles").select("*").order("created_at");if(!error)state.team=data||[]}
+async function setProfile(id,patch){try{const {error}=await sb.from("profiles").update(patch).eq("id",id);if(error)throw error;await loadTeam();render();toast("Team updated")}catch(e){handleWriteErr(e);await loadTeam();render()}}
+const reloadT={};
+function queueReload(k){clearTimeout(reloadT[k]);reloadT[k]=setTimeout(async()=>{try{if(k==="profiles")await loadTeam();else await loadKind(k);refresh()}catch(_){}} ,400)}
+async function enter(user){state.user=user;
+  const {data:p,error}=await sb.from("profiles").select("*").eq("id",user.id).maybeSingle();
+  if(error){showGate("login","Database se connect nahi ho paya: "+error.message);return}
+  state.profile=p;
+  if(!p||!p.active){showGate("pending");return}
+  state.db=makeDb(cloudBackend);showApp();setSync("Loading…");render();
+  try{await Promise.all(KINDS.map(loadKind));await loadTeam();state.err="";setSync("Synced")}
+  catch(e){state.err="Data load nahi ho paya: "+(e.message||"");setSync("Error");KINDS.forEach(k=>state.loaded[k]=true)}
+  render();
+  sb.channel("crm-changes").on("postgres_changes",{event:"*",schema:"public"},pl=>{const k=pl.table;if(KINDS.includes(k)||k==="profiles")queueReload(k)}).subscribe(st=>{if(st==="SUBSCRIBED")setSync("Live")});
+}
+document.addEventListener("submit",e=>{if(e.target.id==="authForm"){e.preventDefault();onAuthSubmit(e.target)}});
+document.addEventListener("click",e=>{const a=e.target.closest("#gate [data-act]");if(!a)return;const k=a.dataset.act;
+  if(k==="toSignup")showGate("signup");else if(k==="toLogin")showGate("login");else if(k==="recheck"&&state.user)enter(state.user)});
+window.addEventListener("online",()=>{if(state.mode==="cloud"&&state.profile)KINDS.forEach(queueReload)});
+
+(async function boot(){
+  const cfg=window.CRM_CONFIG||{};
+  if(!cfg.supabaseUrl||!cfg.supabaseAnonKey||!window.supabase)return startDemo();
+  state.mode="cloud";
+  try{sb=window.supabase.createClient(cfg.supabaseUrl,cfg.supabaseAnonKey);
+    const {data}=await sb.auth.getSession();
+    if(data&&data.session)await enter(data.session.user);else showGate("login")}
+  catch(e){showGate("login","Setup mein gadbad hai: "+(e.message||e))}
+})();
+})();
