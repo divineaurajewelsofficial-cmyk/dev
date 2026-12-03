@@ -216,3 +216,30 @@ begin
     end if;
   end loop;
 end $$;
+
+-- ---------- billing upgrade: line items, payment history, expenses ----------
+alter table public.invoices add column if not exists items jsonb;
+alter table public.invoices add column if not exists payments jsonb;
+
+create table if not exists public.expenses (
+  id uuid primary key default gen_random_uuid(),
+  date date,
+  category text,
+  amount numeric(14,2),
+  paid_to text, mode text, ref text, vehicle text, notes text,
+  created_by uuid default auth.uid() references auth.users(id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists expenses_date_idx on public.expenses(date);
+alter table public.expenses enable row level security;
+drop policy if exists expenses_all on public.expenses;
+create policy expenses_all on public.expenses for all to authenticated using (public.is_member()) with check (public.is_member());
+grant select, insert, update, delete on public.expenses to authenticated;
+revoke all on public.expenses from anon;
+do $$
+begin
+  if not exists (select 1 from pg_publication_tables where pubname='supabase_realtime' and schemaname='public' and tablename='expenses') then
+    alter publication supabase_realtime add table public.expenses;
+  end if;
+end $$;

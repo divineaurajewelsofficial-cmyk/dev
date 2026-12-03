@@ -8,8 +8,10 @@ const INV_STATUS=["Draft","Sent","Partly paid","Paid","Cancelled"];
 const INV_PILL={"Draft":"","Sent":"p-info","Partly paid":"p-warn","Paid":"p-good","Cancelled":"p-bad"};
 const MODES=["Road","Air","Sea","Rail","Courier"];
 const ACTIVE_SHIP=["Booked","Dispatched","In transit"];
-const KINDS=["leads","customers","shipments","invoices","settings","activities"];
-const DATA_KINDS=["leads","customers","shipments","invoices","activities"];
+const KINDS=["leads","customers","shipments","invoices","settings","activities","expenses"];
+const DATA_KINDS=["leads","customers","shipments","invoices","activities","expenses"];
+const PAY_MODES=["Cash","UPI","NEFT / RTGS","Cheque","Card","Other"];
+const EXP_CATS=["Truck hire","Fuel","Toll","Driver","Loading / unloading","Maintenance","Salary","Office","Other"];
 
 const SCHEMA={
   leads:{one:"Deal",title:"Deals",fields:[
@@ -38,12 +40,17 @@ const SCHEMA={
   invoices:{one:"Invoice",title:"Billing",fields:[
     ["no","Invoice no.","text",{req:1}],["date","Invoice date","date"],
     ["customer","Bill to (customer)","text",{list:"custList"}],["gstin","Customer GSTIN","text"],
-    ["lrs","LR / Docket nos.","text"],["desc","Description","text"],
-    ["amount","Freight amount (₹)","number"],["other","Other charges (₹)","number"],
+    ["lrs","LR / Docket nos.","text"],["desc","Description","text",{hide:1}],
+    ["amount","Freight amount (₹)","number",{hide:1}],["other","Other charges (₹)","number"],
     ["gstRate","GST","select",{opts:["0% (RCM / exempt)","5%","12%","18%"]}],["gstType","GST type","select",{opts:["CGST + SGST","IGST"]}],
     ["due","Due date","date"],["status","Status","select",{opts:INV_STATUS}],
-    ["received","Amount received (₹)","number"],["payRef","Payment ref (UTR / cheque)","text"],
-    ["notes","Notes","textarea",{full:1}]]},
+    ["received","Amount received (₹)","number",{hide:1}],["payRef","Payment ref (UTR / cheque)","text",{hide:1}],
+    ["notes","Notes","textarea",{full:1}],["items","","json"],["payments","","json"]]},
+  expenses:{one:"Expense",title:"Expenses",fields:[
+    ["date","Date","date"],["category","Category","select",{opts:EXP_CATS}],
+    ["amount","Amount (₹)","number",{req:1}],["paidTo","Paid to","text"],
+    ["mode","Payment mode","select",{opts:PAY_MODES}],["ref","Reference (UTR / bill no.)","text"],
+    ["vehicle","Vehicle / LR no.","text"],["notes","Notes","textarea",{full:1}]]},
   settings:{one:"Company details",title:"Settings",fields:[
     ["name","Company name","text"],["gstin","GSTIN","text"],
     ["phone","Phone","tel"],["email","Email","email"],
@@ -64,7 +71,7 @@ const ICON={
   settings:'<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/>'};
 const TABS=[["dash","Dashboard"],["followups","Follow-ups"],["leads","Deals"],["customers","Customers"],["shipments","Shipments"],["invoices","Billing"]];
 
-const state={tab:"leads",leadView:"board",data:{leads:[],customers:[],shipments:[],invoices:[],settings:[],activities:[]},detail:null,q:"",filter:"",db:null,dl:true,mode:"demo",user:null,profile:null,team:[],canWrite:true,loaded:{},err:"",sync:"Connecting…"};
+const state={tab:"leads",leadView:"board",data:{leads:[],customers:[],shipments:[],invoices:[],settings:[],activities:[],expenses:[]},detail:null,q:"",filter:"",db:null,dl:true,mode:"demo",user:null,profile:null,team:[],canWrite:true,loaded:{},err:"",sync:"Connecting…"};
 try{const v=localStorage.getItem("ts-leadview");if(v==="list"||v==="board")state.leadView=v}catch(_){}
 let toastT=null,dragId=null;
 const $=s=>document.querySelector(s);
@@ -110,10 +117,10 @@ function renderSide(){
   const counts={followups:dueFollowups().length+dueTasks().length,leads:state.data.leads.filter(isOpen).length,customers:state.data.customers.length,shipments:inTransit().length,invoices:outstanding().length};
   const hot={followups:counts.followups>0};
   const tabs=TABS.concat(state.mode==="cloud"&&isOwner()?[["team","Team"]]:[]);
-  const who=state.mode==="cloud"&&state.user?`<div class="who"><span>${esc(state.user.email||"")}</span><small>${isOwner()?"Owner":"Staff"}</small></div><button class="nav" type="button" data-act="signout"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H5v16h5M14 8l4 4-4 4M18 12H9"/></svg><span>Sign out</span></button>`:"";
-  $("#side").innerHTML=`<div class="brand"><div class="mark">TS</div><div><b>Tech Source</b><small>Logistics CRM</small></div></div>`+
+  renderTop();
+  $("#side").innerHTML=
    tabs.map(([k,l])=>`<button class="nav" type="button" data-tab="${k}"${state.tab===k?' aria-current="page"':""}><svg viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg><span>${l}</span>${counts[k]?`<span class="n${hot[k]?" hot":""}">${counts[k]}</span>`:""}</button>`).join("")+
-   `<div class="grow"></div><button class="nav" type="button" data-act="settings"><svg viewBox="0 0 24 24" aria-hidden="true">${ICON.settings}</svg><span>Company details</span></button>${who}<div class="status" id="sync">${esc(state.sync)}</div>`;
+   `<div class="grow"></div><button class="nav" type="button" data-act="settings"><svg viewBox="0 0 24 24" aria-hidden="true">${ICON.settings}</svg><span>Company details</span></button><div class="status" id="sync">${esc(state.sync)}</div>`;
 }
 function teamView(){
   let h=head("Team",`<span class="chip">${state.team.length}</span>`);
@@ -136,6 +143,7 @@ function render(){renderSide();const m=$("#main");
     else if(state.tab==="followups")body=followupsView();
     else if(state.tab==="team")body=teamView();
     else if(state.tab==="leads"&&state.leadView==="board")body=boardView();
+    else if(state.tab==="invoices")body=billingView();
     else body=listView(state.tab);
   }
   html+=body;
@@ -145,29 +153,6 @@ function render(){renderSide();const m=$("#main");
   m.innerHTML=html;
   for(const id in keepVals){const n=document.getElementById(id);if(n)n.value=keepVals[id]}
   if(act){const n=document.getElementById(act);if(n&&n.focus){n.focus();if(n.setSelectionRange&&/^(text|search|textarea)$/.test(n.type||""))try{n.setSelectionRange(n.value.length,n.value.length)}catch(_){}}}
-}
-function dash(){
-  const open=state.data.leads.filter(isOpen);const pipe=open.reduce((a,l)=>a+num(l.value),0);
-  const due=dueFollowups(),dl=delayed(),it=inTransit(),tb=toBill(),out=outstanding(),od=overdueInv();
-  const outAmt=out.reduce((a,i)=>a+invCalc(i).balance,0);
-  const mon=today().slice(0,7);
-  const billed=state.data.invoices.filter(i=>(i.date||"").startsWith(mon)&&i.status!=="Cancelled"&&i.status!=="Draft").reduce((a,i)=>a+invCalc(i).total,0);
-  const won=state.data.leads.filter(l=>l.stage==="Won").length,lost=state.data.leads.filter(l=>l.stage==="Lost").length;
-  const k=(l,v,s,go,alert)=>`<button type="button" class="kpi${alert?" alert":""}" data-go="${go}"><div class="l">${l}</div><div class="v">${v}</div><div class="s">${s}</div></button>`;
-  let h=head("Dashboard",`<span class="chip soft">${new Date().toLocaleDateString("en-IN",{weekday:"long",day:"numeric",month:"long"})}</span>`,addBtn("leads","Add deal"))+`<div class="kpis">
-   ${k("Follow-ups due",due.length,"today or earlier","followups",due.length>0)}
-   ${k("Open deals",open.length,inrShort(pipe)+" pipeline / month","leads")}
-   ${k("Active shipments",it.length,dl.length+" delayed","shipments:active",dl.length>0)}
-   ${k("To bill",tb.length,"delivered, not yet invoiced","shipments:tobill",tb.length>0)}
-   ${k("Outstanding",inrShort(outAmt),od.length+" invoice overdue","invoices:unpaid",od.length>0)}
-   ${k("Billed this month",inrShort(billed),"including GST","invoices")}
-  </div><div class="grid2">`;
-  h+=`<section class="panel"><h2>Today's follow-ups</h2>${miniLeads(due,"No follow-ups due. Set a “Next follow-up” date on a deal and it will appear here.")}</section>`;
-  h+=`<section class="panel"><h2>Payment pending</h2>${miniInv(out.slice().sort((a,b)=>(a.due||"9").localeCompare(b.due||"9")),"No payments pending.")}</section>`;
-  const max=Math.max(1,...STAGES.map(s=>state.data.leads.filter(l=>l.stage===s).length));
-  h+=`<section class="panel"><h2>Sales pipeline</h2><div class="funnel">${STAGES.map(s=>{const rows=state.data.leads.filter(l=>l.stage===s);const v=rows.reduce((a,l)=>a+num(l.value),0);return `<div class="frow"><span>${s}</span><div class="ftrack"><div class="ffill" style="width:${rows.length/max*100}%"></div></div><span class="num">${rows.length} · ${inrShort(v)}</span></div>`}).join("")}</div><p class="status" style="margin:12px 0 0">Win rate: ${won+lost?Math.round(won/(won+lost)*100)+"%":"—"} (${won} won, ${lost} lost)</p></section>`;
-  h+=`<section class="panel"><h2>Delayed shipments</h2>${miniShips(dl,"All shipments are on time.")}</section>`;
-  return h+"</div>";
 }
 function miniLeads(rows,empty){if(!rows.length)return `<p class="empty">${empty}</p>`;const t=today();
   return `<ul class="mini">${rows.slice(0,8).map(l=>`<li data-open="leads" data-id="${esc(l.id)}"><div><div class="t">${esc(l.company)}${ex(l)}</div><div class="d">${esc(l.contact||"")}${l.phone?" · "+esc(l.phone):""} ${route(l)}</div></div><div style="text-align:right">${pill(l.stage,STAGE_PILL)}<div class="d ${l.followup<t?"due":""}">${l.followup===t?"Today":fdate(l.followup)}</div></div></li>`).join("")}</ul>`}
@@ -195,13 +180,16 @@ function listView(kind){
   const f=state.filter;const t=today();
   if(kind==="leads"&&f)rows=f==="open"?rows.filter(isOpen):rows.filter(l=>l.stage===f);
   if(kind==="shipments"&&f){if(f==="active")rows=rows.filter(s=>ACTIVE_SHIP.includes(s.status));else if(f==="delayed")rows=rows.filter(s=>ACTIVE_SHIP.includes(s.status)&&s.eta&&s.eta<t);else if(f==="tobill")rows=rows.filter(s=>["Delivered","POD received"].includes(s.status));else rows=rows.filter(s=>s.status===f)}
+  if(kind==="expenses"){rows=rows.filter(e=>inMonth(e.date,state.month));if(f)rows=rows.filter(e=>e.category===f)}
   if(kind==="invoices"&&f){if(f==="unpaid")rows=rows.filter(invOpen);else if(f==="overdue")rows=rows.filter(i=>invOpen(i)&&i.due&&i.due<t);else rows=rows.filter(i=>i.status===f)}
   rows.sort((a,b)=>(b.updatedAt||0)-(a.updatedAt||0));
+  if(kind==="expenses"||kind==="invoices")rows.sort((a,b)=>(b.date||"").localeCompare(a.date||""));
   const opt=(v,l)=>`<option value="${v}"${f===v?" selected":""}>${l}</option>`;
   let filt="",hd;
   if(kind==="leads"){hd=dealsHead();filt=viewSeg()+`<select id="filter" aria-label="Filter by stage"><option value="">All stages</option>${opt("open","Open (not won/lost)")}${STAGES.map(s=>opt(s,s)).join("")}</select>`}
   else if(kind==="shipments"){hd=head("Shipments",`<span class="chip">${state.data.shipments.length}</span><span class="chip soft">${inTransit().length} active</span>`,addBtn("shipments","Add shipment"));filt=`<select id="filter" aria-label="Filter by status"><option value="">All statuses</option>${opt("active","Active")}${opt("delayed","Delayed")}${opt("tobill","To bill")}${SHIP_STATUS.map(s=>opt(s,s)).join("")}</select>`}
-  else if(kind==="invoices"){const out=outstanding();hd=head("Billing",`<span class="chip">${state.data.invoices.length}</span><span class="chip soft">${inrShort(out.reduce((a,i)=>a+invCalc(i).balance,0))} outstanding</span>`,addBtn("invoices","New invoice"));filt=`<select id="filter" aria-label="Filter by status"><option value="">All invoices</option>${opt("unpaid","Payment pending")}${opt("overdue","Overdue")}${INV_STATUS.map(s=>opt(s,s)).join("")}</select>`}
+  else if(kind==="expenses"){hd=billHead(addBtn("expenses","Add expense"));filt=billSeg()+monthSel(true)+`<select id="filter" aria-label="Filter by category"><option value="">All categories</option>${EXP_CATS.map(c=>opt(c,c)).join("")}</select>`}
+  else if(kind==="invoices"){hd=billHead(addBtn("invoices","New invoice"));filt=billSeg()+`<select id="filter" aria-label="Filter by status"><option value="">All invoices</option>${opt("unpaid","Payment pending")}${opt("overdue","Overdue")}${INV_STATUS.map(s=>opt(s,s)).join("")}</select>`}
   else hd=head("Customers",`<span class="chip">${state.data.customers.length}</span>`,addBtn("customers","Add customer"));
   let h=hd+`<div class="toolbar">${filt}<input id="search" type="search" placeholder="Search ${sc.title.toLowerCase()}…" value="${esc(state.q)}" aria-label="Search"><span class="spacer"></span>${state.dl?`<button type="button" data-act="csv">Export CSV</button>`:""}</div>`;
   if(kind==="invoices"&&!company().name&&state.canWrite)h+=`<div class="notice"><p>Fill in <b>Company details</b> to print your company name, GSTIN and bank details on invoices.</p><button type="button" data-act="settings">Company details</button></div>`;
@@ -217,9 +205,11 @@ function listView(kind){
       return `<tr data-open="customers" data-id="${esc(c.id)}"><td data-l="Company"><div><b>${esc(c.company)}</b>${ex(c)}${c.gstin?`<span class="sub">${esc(c.gstin)}</span>`:""}</div></td><td data-l="Contact"><div>${esc(c.contact||"—")}${c.phone?`<span class="sub">${esc(c.phone)}</span>`:""}</div></td><td data-l="City"><div>${esc(c.city||"—")}</div></td><td data-l="Terms"><div>${esc(c.terms||"—")}</div></td><td data-l="Shipments"><div>${sh.length}</div></td><td data-l="Billed"><div>${bil?inr(bil):"—"}</div></td><td data-l="Outstanding"><div class="${bal?"due":""}">${bal?inr(bal):"—"}</div></td></tr>`})}
   else if(kind==="shipments"){hcols=["LR no.","Customer","Route","Vehicle","Dispatch","ETA","Status","Freight"];
     body=rows.map(s=>{const late=ACTIVE_SHIP.includes(s.status)&&s.eta&&s.eta<t;return `<tr data-open="shipments" data-id="${esc(s.id)}"><td data-l="LR no."><div><span class="lr">${esc(s.lr)}</span>${ex(s)}</div></td><td data-l="Customer"><div>${esc(s.customer||"—")}</div></td><td data-l="Route"><div>${route(s)||"—"}<span class="sub">${esc(s.mode||"")}</span></div></td><td data-l="Vehicle"><div>${esc(s.vehicle||"—")}${s.driver?`<span class="sub">${esc(s.driver)}</span>`:""}</div></td><td data-l="Dispatch"><div>${fdate(s.dispatch)||"—"}</div></td><td data-l="ETA"><div class="${late?"due":""}">${fdate(s.eta)||"—"}${late?" · late":""}</div></td><td data-l="Status"><div>${pill(s.status,SHIP_PILL)}${s.invoice?`<span class="sub">${esc(s.invoice)}</span>`:""}</div></td><td data-l="Freight"><div>${s.freight?inr(s.freight):"—"}</div></td></tr>`})}
+  else if(kind==="expenses"){hcols=["Date","Category","Paid to","Vehicle / LR","Mode","Reference","Amount"];
+    body=rows.map(x=>`<tr data-open="expenses" data-id="${esc(x.id)}"><td data-l="Date"><div>${fdate(x.date)||"—"}${ex(x)}</div></td><td data-l="Category"><div><b>${esc(x.category||"Other")}</b>${x.notes?`<span class="sub">${esc(x.notes)}</span>`:""}</div></td><td data-l="Paid to"><div>${esc(x.paidTo||"—")}</div></td><td data-l="Vehicle / LR"><div class="lr">${esc(x.vehicle||"—")}</div></td><td data-l="Mode"><div>${esc(x.mode||"—")}</div></td><td data-l="Reference"><div>${esc(x.ref||"—")}</div></td><td data-l="Amount"><div><b>${inr(x.amount)}</b></div></td></tr>`)}
   else{hcols=["Invoice no.","Date","Customer","LR nos.","Total","Received","Balance","Due","Status"];
     body=rows.map(i=>{const c=invCalc(i);const late=invOpen(i)&&i.due&&i.due<t;return `<tr data-open="invoices" data-id="${esc(i.id)}"><td data-l="Invoice"><div><span class="lr">${esc(i.no)}</span>${ex(i)}</div></td><td data-l="Date"><div>${fdate(i.date)||"—"}</div></td><td data-l="Customer"><div>${esc(i.customer||"—")}</div></td><td data-l="LR nos."><div class="lr">${esc(i.lrs||"—")}</div></td><td data-l="Total"><div><b>${inr(c.total)}</b>${c.gst?`<span class="sub">incl. GST ${inr(c.gst)}</span>`:""}</div></td><td data-l="Received"><div>${c.received?inr(c.received):"—"}</div></td><td data-l="Balance"><div class="${invOpen(i)&&c.balance?"due":""}">${i.status==="Cancelled"?"—":inr(c.balance)}</div></td><td data-l="Due"><div class="${late?"due":""}">${fdate(i.due)||"—"}${late?" · overdue":""}</div></td><td data-l="Status"><div>${pill(i.status,INV_PILL)}</div></td></tr>`})}
-  return h+`<div class="tablebox"><table class="cards"><thead><tr>${hcols.map(x=>`<th>${x}</th>`).join("")}</tr></thead><tbody>${body.join("")}</tbody></table></div><p class="status">${rows.length} of ${state.data[kind].length}</p>`;
+  return h+`<div class="tablebox"><table class="cards"><thead><tr>${hcols.map(x=>`<th>${x}</th>`).join("")}</tr></thead><tbody>${body.join("")}</tbody></table></div><p class="status">${rows.length} of ${state.data[kind].length}${kind==="expenses"?" · "+inr(rows.reduce((a,x)=>a+num(x.amount),0))+" total":""}</p>`;
 }
 
 /* ---------- detail page: stage bar, tags, activity timeline, notes ---------- */
@@ -266,6 +256,7 @@ function detailView(){
   top+=cbtn("call","Log call")+cbtn("task","Add task")+cbtn("meeting","Add meeting");
   if(w&&lead&&!state.data.customers.some(c=>sameCo(c.company,r.company)))top+=`<button type="button" data-act="convert">Won → Customer</button>`;
   if(w&&!lead)top+=`<button type="button" data-act="newShip">New shipment</button><button type="button" data-act="newInv">New invoice</button>`;
+  if(!lead&&state.dl)top+=`<button type="button" data-act="statement">Statement</button>`;
   if(w)top+=`<button type="button" class="primary" data-act="editRec">Edit</button>`;
   top+=`</div>`;
   const secs=[["overview","Overview",""],["activities","Activities",acts.length],["shipments","Shipments",ships.length],["billing","Billing",invs.length],["details","All details",""]];
@@ -322,6 +313,7 @@ let editing=null,confirmDel=false;
 function defaults(kind){const t=today();
   if(kind==="leads")return{stage:"New",followup:t};
   if(kind==="shipments")return{status:"Booked",dispatch:t,mode:"Road"};
+  if(kind==="expenses")return{date:t,mode:"Cash"};
   if(kind==="invoices")return{no:nextInvNo(),date:t,due:addDays(30),status:"Sent",gstRate:"0% (RCM / exempt)",gstType:"CGST + SGST"};
   if(kind==="settings")return{name:"Tech Source Logistics",prefix:"TSL"};
   return{}}
@@ -331,7 +323,10 @@ function openForm(kind,id,preset,extra){
   editing=Object.assign({kind,id:id||null},extra||{});confirmDel=false;
   const v=Object.assign({},defaults(kind),preset||{},rec||{});
   const ro=!state.canWrite||(kind==="settings"&&!isOwner());
+  if(kind==="invoices"){editing.items=itemsOf(v).map(x=>Object.assign({},x));if(v.lrs&&editing.items.length===1&&!editing.items[0].lr&&!rec)editing.items[0].lr=v.lrs;editing.payments=paymentsOf(v).map(x=>Object.assign({},x))}
   const fields=sc.fields.map(([k,l,type,o])=>{o=o||{};const val=v[k]==null?"":v[k];const idf="f_"+k;let input;
+    if(type==="json")return "";
+    if(o.hide)return `<input type="hidden" id="${idf}" name="${k}" value="${esc(val)}">`;
     if(type==="select")input=`<select id="${idf}" name="${k}"${ro?" disabled":""}><option value=""></option>${o.opts.map(x=>`<option${String(val)===x?" selected":""}>${esc(x)}</option>`).join("")}</select>`;
     else if(type==="textarea")input=`<textarea id="${idf}" name="${k}"${ro?" readonly":""}>${esc(val)}</textarea>`;
     else input=`<input id="${idf}" name="${k}" type="${type}"${type==="number"?' min="0" step="any" inputmode="decimal"':""}${o.list?` list="${o.list}"`:""} value="${esc(val)}"${o.req?" required":""}${ro?" readonly":""}>`;
@@ -347,10 +342,10 @@ function openForm(kind,id,preset,extra){
       if(state.canWrite&&invOpen(rec))b.push(`<button type="button" data-act="markPaid">Mark fully paid</button>`)}}
   const quick=b.length?`<div class="quick">${b.join("")}</div>`:"";
   const meta=rec&&rec.updatedAt?`<p class="status">Last updated ${new Date(rec.updatedAt).toLocaleString("en-IN",{day:"numeric",month:"short",hour:"numeric",minute:"2-digit"})}</p>`:"";
-  const ttl=kind==="settings"?"Company details":rec?esc(rec.company||rec.lr||rec.no||sc.one):"New "+sc.one.toLowerCase();
+  const ttl=kind==="settings"?"Company details":rec?esc(rec.company||rec.lr||rec.no||(kind==="expenses"?"Expense: "+(rec.category||""):sc.one)):"New "+sc.one.toLowerCase();
   const canDel=rec&&state.canWrite&&kind!=="settings"&&(kind!=="invoices"||isOwner());
-  $("#layer").innerHTML=`<div class="scrim" data-act="close"></div><form class="drawer" id="form" novalidate aria-label="${sc.one} form"><div class="dhead"><h2>${ttl}</h2><button type="button" class="ghost" data-act="close" aria-label="Close">✕</button></div><div class="dbody">${quick}<div class="fgrid">${fields}</div>${kind==="invoices"?`<div class="calc" id="calc"></div>`:""}${kind==="settings"?`<p class="status" style="margin-top:14px">These details are printed at the top and bottom of every invoice.</p>`:""}${meta}<datalist id="custList">${state.data.customers.map(c=>`<option value="${esc(c.company)}"></option>`).join("")}</datalist></div><div class="dfoot">${canDel?`<button type="button" class="danger" data-act="del" id="delBtn">Delete</button>`:""}<span class="spacer"></span><button type="button" data-act="close">${ro?"Close":"Cancel"}</button>${ro?"":`<button type="submit" class="primary">Save</button>`}</div></form>`;
-  if(kind==="invoices")updateCalc();
+  $("#layer").innerHTML=`<div class="scrim" data-act="close"></div><form class="drawer" id="form" novalidate aria-label="${sc.one} form"><div class="dhead"><h2>${ttl}</h2><button type="button" class="ghost" data-act="close" aria-label="Close">✕</button></div><div class="dbody">${quick}<div class="fgrid">${fields}</div>${kind==="invoices"?`<div id="itemsBox"></div><div class="calc" id="calc"></div><div id="payBox"></div>`:""}${kind==="settings"?`<p class="status" style="margin-top:14px">These details are printed at the top and bottom of every invoice.</p>`:""}${meta}<datalist id="custList">${state.data.customers.map(c=>`<option value="${esc(c.company)}"></option>`).join("")}</datalist></div><div class="dfoot">${canDel?`<button type="button" class="danger" data-act="del" id="delBtn">Delete</button>`:""}<span class="spacer"></span><button type="button" data-act="close">${ro?"Close":"Cancel"}</button>${ro?"":`<button type="submit" class="primary">Save</button>`}</div></form>`;
+  if(kind==="invoices"){renderItems();renderPays();syncInvTotals()}
   const first=$("#form input:not([readonly]),#form select");if(first&&!rec)first.focus();
 }
 function closeForm(){$("#layer").innerHTML="";editing=null;render()}
@@ -364,7 +359,11 @@ async function save(){
   o.updatedAt=Date.now();
   const old=id?state.data[kind].find(r=>r.id===id):null;
   if(old){o.createdAt=old.createdAt||o.updatedAt;if(old.example)o.example=true}else o.createdAt=o.updatedAt;
-  if(kind==="invoices"){const c=invCalc(o);o.total=c.total;
+  if(kind==="invoices"){
+    o.items=editing.items.filter(x=>x.desc||num(x.rate)).map(x=>({desc:x.desc||"",lr:x.lr||"",qty:x.qty===""||x.qty==null?1:num(x.qty),rate:num(x.rate)}));
+    o.payments=editing.payments.filter(p=>num(p.amount)).map(p=>({date:p.date||"",amount:num(p.amount),mode:p.mode||"",ref:p.ref||""}));
+    o.amount=o.items.reduce((a,x)=>a+itemAmt(x),0);o.received=o.payments.reduce((a,p)=>a+p.amount,0)||"";o.desc=(o.items[0]||{}).desc||"";
+    const c=invCalc(o);o.total=c.total;
     if(o.status!=="Cancelled"&&o.status!=="Draft"&&c.total>0){if(c.received>=c.total)o.status="Paid";else if(c.received>0)o.status="Partly paid";else if(o.status==="Paid"||o.status==="Partly paid")o.status="Sent"}
     if(!id&&state.data.invoices.some(i=>i.no===o.no)){toast("This invoice no. already exists");$("#f_no").focus();return}}
   const ship=editing.ship;
@@ -397,7 +396,7 @@ async function convert(){const id=ctxId();const l=state.data.leads.find(r=>r.id=
     if(l.stage!=="Won")await state.db.collection("leads").doc(id).update({stage:"Won",updatedAt:now});
     state.detail=null;closeForm();toast(l.company+" is now a customer");state.tab="customers";state.filter="";state.q="";render()}catch(e){handleWriteErr(e)}}
 async function markPaid(){const i=state.data.invoices.find(r=>r.id===editing.id);if(!i)return;const c=invCalc(i);
-  try{await state.db.collection("invoices").doc(i.id).update({received:c.total,status:"Paid",updatedAt:Date.now()});
+  try{await state.db.collection("invoices").doc(i.id).update({received:c.total,payments:paymentsOf(i).concat(c.balance?[{date:today(),amount:c.balance,mode:"",ref:""}]:[]),status:"Paid",updatedAt:Date.now()});
     for(const s of state.data.shipments.filter(s=>s.invoice===i.no&&s.status==="Billed"))await state.db.collection("shipments").doc(s.id).update({status:"Paid",updatedAt:Date.now()});
     closeForm();toast(i.no+" paid")}catch(e){handleWriteErr(e)}}
 async function moveStage(id,stage){const l=state.data.leads.find(r=>r.id===id);if(!l||l.stage===stage)return;
@@ -408,9 +407,9 @@ async function clearExamples(){
   try{for(const k of DATA_KINDS)for(const r of state.data[k].filter(r=>r.example))await state.db.collection(k).doc(r.id).delete();toast("Example data removed")}catch(e){handleWriteErr(e)}}
 function saveFile(filename,text,type){const url=URL.createObjectURL(new Blob([text],{type}));const a=document.createElement("a");a.href=url;a.download=filename;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000)}
 function exportCsv(){
-  const kind=state.tab;const sc=SCHEMA[kind];if(!sc)return;const cols=sc.fields.map(f=>f[0]);
+  const kind=curKind();const sc=SCHEMA[kind];if(!sc)return;const flds=sc.fields.filter(f=>f[2]!=="json");const cols=flds.map(f=>f[0]);
   const q=v=>{v=v==null?"":String(v);if(/^[=+\-@]/.test(v))v="'"+v;return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
-  const lines=[sc.fields.map(f=>q(f[1])).join(",")].concat(state.data[kind].map(r=>cols.map(c=>q(r[c])).join(",")));
+  const lines=[flds.map(f=>q(f[1])).join(",")].concat(state.data[kind].map(r=>cols.map(c=>q(r[c])).join(",")));
   saveFile(`tech-source-${kind}-${today()}.csv`,"﻿"+lines.join("\n"),"text/csv")}
 function invoiceHtml(i){const co=company();const c=invCalc(i);const cust=state.data.customers.find(x=>(x.company||"").trim().toLowerCase()===(i.customer||"").trim().toLowerCase())||{};
   const nl=s=>esc(s).replace(/\n/g,"<br>");const m=n=>num(n).toLocaleString("en-IN",{minimumFractionDigits:2,maximumFractionDigits:2});
@@ -426,9 +425,10 @@ table{width:100%;border-collapse:collapse}th{background:#16305c;color:#fff;text-
 <div class="top"><div class="co"><b>${esc(co.name||"Tech Source Logistics")}</b><div class="muted">${nl(co.address||"")}</div><div class="muted">${[co.phone,co.email].filter(Boolean).map(esc).join(" · ")}</div><div>${co.gstin?"GSTIN: "+esc(co.gstin):""}${co.pan?" &nbsp; PAN: "+esc(co.pan):""}</div></div>
 <div style="text-align:right"><h1>TAX INVOICE</h1><div><b>${esc(i.no)}</b></div><div class="muted">Date: ${esc(fdateLong(i.date))}</div>${i.due?`<div class="muted">Due: ${esc(fdateLong(i.due))}</div>`:""}</div></div>
 <div class="two"><div><div class="lbl">Bill to</div><b>${esc(i.customer||"")}</b><div class="muted">${nl(cust.address||cust.city||"")}</div>${i.gstin||cust.gstin?`<div>GSTIN: ${esc(i.gstin||cust.gstin)}</div>`:""}</div><div style="text-align:right">${i.lrs?`<div class="lbl">LR / Docket nos.</div><div>${esc(i.lrs)}</div>`:""}</div></div>
-<table><thead><tr><th>Description</th><th>SAC</th><th class="r">Amount (₹)</th></tr></thead><tbody><tr><td>${esc(i.desc||"Freight / transportation charges")}</td><td>9965</td><td class="r">${m(i.amount)}</td></tr>${num(i.other)?`<tr><td>Other charges</td><td></td><td class="r">${m(i.other)}</td></tr>`:""}</tbody></table>
+<table><thead><tr><th>#</th><th>Description</th><th>LR no.</th><th>SAC</th><th class="r">Qty</th><th class="r">Rate (₹)</th><th class="r">Amount (₹)</th></tr></thead><tbody>${itemsOf(i).map((x,n)=>`<tr><td>${n+1}</td><td>${esc(x.desc||"Freight / transportation charges")}</td><td>${esc(x.lr||"")}</td><td>9965</td><td class="r">${esc(x.qty==null||x.qty===""?1:x.qty)}</td><td class="r">${m(x.rate)}</td><td class="r">${m(itemAmt(x))}</td></tr>`).join("")}${num(i.other)?`<tr><td></td><td>Other charges</td><td></td><td></td><td></td><td></td><td class="r">${m(i.other)}</td></tr>`:""}</tbody></table>
 <table class="sum"><tr><td>Taxable value</td><td class="r">${m(c.taxable)}</td></tr>${tax}<tr class="tot"><td>Total</td><td class="r">₹ ${m(c.total)}</td></tr>${c.received?`<tr><td>Received</td><td class="r">${m(c.received)}</td></tr><tr><td><b>Balance due</b></td><td class="r"><b>₹ ${m(c.balance)}</b></td></tr>`:""}</table>
 <p><span class="lbl">Amount in words</span><br>Rupees ${esc(words(c.total))} Only</p>
+${paymentsOf(i).length?`<p><span class="lbl">Payments received</span><br>${paymentsOf(i).map(p=>esc([fdateLong(p.date),p.mode,p.ref].filter(Boolean).join(" · "))+": ₹ "+m(p.amount)).join("<br>")}</p>`:""}
 ${c.rate?"":`<div class="note">GST payable by the recipient under reverse charge, where applicable.</div>`}
 <div class="foot"><div>${co.bank?`<div class="lbl">Bank details</div><div>${nl(co.bank)}</div>`:""}${co.terms?`<div class="lbl" style="margin-top:12px">Terms</div><div class="muted">${nl(co.terms)}</div>`:""}${i.notes?`<div class="lbl" style="margin-top:12px">Notes</div><div class="muted">${nl(i.notes)}</div>`:""}</div><div class="sign">For <b>${esc(co.name||"Tech Source Logistics")}</b><br><br><br><span class="muted">Authorised signatory</span></div></div>
 </div></body></html>`}
@@ -438,8 +438,144 @@ function downloadInvoice(){const i=state.data.invoices.find(r=>r.id===editing.id
   if(w){w.document.open();w.document.write(html);w.document.close()}
   else saveFile("Invoice-"+String(i.no).replace(/[^A-Za-z0-9_-]+/g,"-")+".html",invoiceHtml(i),"text/html")}
 
+/* ---------- billing: line items, payments, expenses, reports ---------- */
+const curMonth=()=>today().slice(0,7);
+const inMonth=(d,m)=>!m||m==="all"||String(d||"").startsWith(m);
+const monthName=m=>{const d=new Date(m+"-01T00:00:00");return isNaN(d)?m:d.toLocaleDateString("en-IN",{month:"long",year:"numeric"})};
+function monthOptions(sel,all){const out=[];const d=new Date();d.setDate(1);for(let i=0;i<18;i++){const m=iso(d).slice(0,7);out.push(`<option value="${m}"${sel===m?" selected":""}>${monthName(m)}</option>`);d.setMonth(d.getMonth()-1)}
+  return (all?`<option value="all"${sel==="all"?" selected":""}>All time</option>`:"")+out.join("")}
+const monthSel=all=>`<select id="monthSel" aria-label="Month">${monthOptions(state.month,all)}</select>`;
+function itemsOf(i){if(Array.isArray(i.items)&&i.items.length)return i.items;return [{desc:i.desc||"",lr:"",qty:1,rate:i.amount===""||i.amount==null?"":num(i.amount)}]}
+function paymentsOf(i){if(Array.isArray(i.payments)&&i.payments.length)return i.payments;return num(i.received)?[{date:i.date||"",amount:num(i.received),mode:"",ref:i.payRef||""}]:[]}
+const liveInv=i=>i.status!=="Cancelled"&&i.status!=="Draft";
+function allPayments(){const out=[];state.data.invoices.forEach(i=>{if(i.status==="Cancelled")return;paymentsOf(i).forEach(p=>out.push({date:p.date||"",amount:num(p.amount),mode:p.mode||"",ref:p.ref||"",no:i.no,customer:i.customer||"",id:i.id}))});return out.sort((a,b)=>(b.date||"").localeCompare(a.date||""))}
+const curKind=()=>state.tab==="invoices"?(state.billView==="expenses"?"expenses":"invoices"):state.tab;
+const billSeg=()=>`<div class="seg" role="group" aria-label="Billing section">${[["invoices","Invoices"],["payments","Payments"],["expenses","Expenses"],["reports","Reports"]].map(([k,l])=>`<button type="button" data-bill="${k}" aria-pressed="${state.billView===k}">${l}</button>`).join("")}</div>`;
+function monthTotals(m){
+  const inv=state.data.invoices.filter(i=>liveInv(i)&&inMonth(i.date,m));
+  const c=inv.map(invCalc);
+  const sales=c.reduce((a,x)=>a+x.total,0),taxable=c.reduce((a,x)=>a+x.taxable,0),gst=c.reduce((a,x)=>a+x.gst,0);
+  let cgst=0,igst=0;inv.forEach((i,n)=>{if(i.gstType==="IGST")igst+=c[n].gst;else cgst+=c[n].gst/2});
+  const collected=allPayments().filter(p=>inMonth(p.date,m)).reduce((a,p)=>a+p.amount,0);
+  const exps=state.data.expenses.filter(e=>inMonth(e.date,m));
+  const expenses=exps.reduce((a,e)=>a+num(e.amount),0);
+  return{sales,taxable,gst,cgst,sgst:cgst,igst,collected,expenses,count:inv.length,expCount:exps.length}}
+function barChart(vals,labels){if(!vals.some(v=>v>0))return `<p class="empty">No transactions of this type in this month.</p>`;const W=760,H=220,L=52,R=8,T=12,B=30;const max=Math.max(1,...vals);const pow=Math.pow(10,Math.floor(Math.log10(max)));const top=Math.ceil(max/pow)*pow;const n=vals.length;const bw=(W-L-R)/n;
+  const y=v=>T+(H-T-B)*(1-v/top);let g="";
+  [0,.5,1].forEach(f=>{const yy=y(top*f);g+=`<line x1="${L}" x2="${W-R}" y1="${yy}" y2="${yy}"/><text x="${L-6}" y="${yy+3}" text-anchor="end">${inrShort(top*f).replace("₹","")}</text>`});
+  vals.forEach((v,i)=>{const x=L+i*bw;if(v>0)g+=`<rect class="bar" x="${(x+bw*.18).toFixed(1)}" y="${y(v).toFixed(1)}" width="${(bw*.64).toFixed(1)}" height="${(y(0)-y(v)).toFixed(1)}" rx="2"><title>${esc(labels[i])}: ${inr(v)}</title></rect>`;g+=`<text x="${(x+bw/2).toFixed(1)}" y="${H-12}" text-anchor="middle">${esc(labels[i])}</text>`});
+  return `<div class="chartbox"><svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Daily amounts">${g}</svg></div>`}
+function hbars(rows,empty){if(!rows.length)return `<p class="empty">${empty}</p>`;const max=Math.max(1,...rows.map(r=>r[1]));
+  return `<div class="funnel">${rows.map(([l,v])=>`<div class="frow wide"><span title="${esc(l)}">${esc(l)}</span><div class="ftrack"><div class="ffill" style="width:${(v/max*100).toFixed(1)}%"></div></div><span class="num">${inr(v)}</span></div>`).join("")}</div>`}
+function dash(){
+  const m=state.month==="all"?curMonth():state.month;const t=monthTotals(m);
+  const open=state.data.leads.filter(isOpen);const pipe=open.reduce((a,l)=>a+num(l.value),0);
+  const due=dueFollowups(),dl=delayed(),it=inTransit(),tb=toBill(),out=outstanding(),od=overdueInv();
+  const outAmt=out.reduce((a,i)=>a+invCalc(i).balance,0);
+  const kc=(cls,icon,v,l,go)=>`<button type="button" class="kcard ${cls}" data-go="${go}"><svg viewBox="0 0 24 24" aria-hidden="true">${icon}</svg><div><div class="v">${v}</div><div>${l}</div></div></button>`;
+  let h=head("Dashboard","",`<label class="status" for="monthSel">Month</label>${monthSel(false)}${addBtn("leads","Add deal")}`);
+  h+=`<section class="panel"><h2>Billing summary · ${monthName(m)}</h2><div class="kcards">
+   ${kc("k-green",'<path d="M3 17l6-6 4 4 8-8M15 7h6v6"/>',inr(t.sales),"Total sales ("+t.count+" invoices)","invoices")}
+   ${kc("k-blue",'<path d="M4 7h16v11H4zM4 11h16M8 15h3"/>',inr(t.collected),"Payments received","invoices:payments")}
+   ${kc("k-orange",'<path d="M4 6h2l2 10h10l2-7H8"/><circle cx="10" cy="19" r="1.4"/><circle cx="17" cy="19" r="1.4"/>',inr(t.expenses),"Expenses ("+t.expCount+")","invoices:expenses")}
+   ${kc("k-purple",'<circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3 2"/>',inr(outAmt),"Outstanding now ("+od.length+" overdue)","invoices:unpaid")}
+  </div></section>`;
+  const days=new Date(+m.slice(0,4),+m.slice(5,7),0).getDate();const vals=new Array(days).fill(0);const ct=state.chartType;
+  const add=(d,v)=>{if(inMonth(d,m)){const n=+String(d).slice(8,10);if(n>=1&&n<=days)vals[n-1]+=v}};
+  if(ct==="collections")allPayments().forEach(p=>add(p.date,p.amount));
+  else if(ct==="expenses")state.data.expenses.forEach(e=>add(e.date,num(e.amount)));
+  else state.data.invoices.filter(liveInv).forEach(i=>add(i.date,invCalc(i).total));
+  h+=`<section class="panel" style="margin-top:16px"><div class="phead" style="margin-bottom:8px"><h2 style="margin:0">Daily transactions</h2><span class="spacer"></span><select id="chartType" aria-label="Chart type"><option value="sales"${ct==="sales"?" selected":""}>Sales</option><option value="collections"${ct==="collections"?" selected":""}>Payments received</option><option value="expenses"${ct==="expenses"?" selected":""}>Expenses</option></select></div>${barChart(vals,vals.map((_,i)=>String(i+1)))}</section>`;
+  const byCust={};state.data.invoices.filter(i=>liveInv(i)&&inMonth(i.date,m)).forEach(i=>{const k=i.customer||"(no name)";byCust[k]=(byCust[k]||0)+invCalc(i).total});
+  const top=Object.entries(byCust).sort((a,b)=>b[1]-a[1]).slice(0,6);
+  const k=(l,v,s,go,alert)=>`<button type="button" class="kpi${alert?" alert":""}" data-go="${go}"><div class="l">${l}</div><div class="v">${v}</div><div class="s">${s}</div></button>`;
+  h+=`<div class="kpis" style="margin-top:16px">
+   ${k("Follow-ups due",due.length+dueTasks().length,"today or earlier","followups",due.length>0)}
+   ${k("Open deals",open.length,inrShort(pipe)+" pipeline / month","leads")}
+   ${k("Active shipments",it.length,dl.length+" delayed","shipments:active",dl.length>0)}
+   ${k("To bill",tb.length,"delivered, not yet invoiced","shipments:tobill",tb.length>0)}
+  </div><div class="grid2">`;
+  h+=`<section class="panel"><h2>Top customers · ${monthName(m)}</h2>${hbars(top,"No invoices in this month.")}</section>`;
+  h+=`<section class="panel"><h2>Payment pending</h2>${miniInv(out.slice().sort((a,b)=>(a.due||"9").localeCompare(b.due||"9")),"No payments pending.")}</section>`;
+  h+=`<section class="panel"><h2>Today's follow-ups</h2>${miniLeads(due,"No follow-ups due. Set a “Next follow-up” date on a deal and it will appear here.")}</section>`;
+  const max=Math.max(1,...STAGES.map(s=>state.data.leads.filter(l=>l.stage===s).length));
+  const won=state.data.leads.filter(l=>l.stage==="Won").length,lost=state.data.leads.filter(l=>l.stage==="Lost").length;
+  h+=`<section class="panel"><h2>Sales pipeline</h2><div class="funnel">${STAGES.map(s=>{const rows=state.data.leads.filter(l=>l.stage===s);const v=rows.reduce((a,l)=>a+num(l.value),0);return `<div class="frow"><span>${s}</span><div class="ftrack"><div class="ffill" style="width:${rows.length/max*100}%"></div></div><span class="num">${rows.length} · ${inrShort(v)}</span></div>`}).join("")}</div><p class="status" style="margin:12px 0 0">Win rate: ${won+lost?Math.round(won/(won+lost)*100)+"%":"—"} (${won} won, ${lost} lost)</p></section>`;
+  h+=`<section class="panel"><h2>Delayed shipments</h2>${miniShips(dl,"All shipments are on time.")}</section>`;
+  return h+"</div>";
+}
+function billingView(){const v=state.billView;
+  if(v==="expenses")return listView("expenses");
+  if(v==="payments")return paymentsView();
+  if(v==="reports")return reportsView();
+  return listView("invoices")}
+function billHead(right){const out=outstanding();return head("Billing",`<span class="chip">${state.data.invoices.length} invoices</span><span class="chip soft">${inrShort(out.reduce((a,i)=>a+invCalc(i).balance,0))} outstanding</span>`,right||"")}
+function paymentsView(){const m=state.month;const rows=allPayments().filter(p=>inMonth(p.date,m)&&match(p,state.q));const tot=rows.reduce((a,p)=>a+p.amount,0);
+  let h=billHead(addBtn("invoices","New invoice"))+`<div class="toolbar">${billSeg()}${monthSel(true)}<input id="search" type="search" placeholder="Search payments…" value="${esc(state.q)}" aria-label="Search"><span class="spacer"></span><span class="chip soft">${inr(tot)} received</span></div>`;
+  if(!rows.length)return h+`<div class="panel"><p class="empty">No payments ${m==="all"?"recorded yet":"in "+monthName(m)}. Open an invoice and add a payment to record one.</p></div>`;
+  return h+`<div class="tablebox"><table class="cards"><thead><tr><th>Date</th><th>Invoice</th><th>Customer</th><th>Mode</th><th>Reference</th><th>Amount</th></tr></thead><tbody>${rows.map(p=>`<tr data-open="invoices" data-id="${esc(p.id)}"><td data-l="Date"><div>${fdate(p.date)||"—"}</div></td><td data-l="Invoice"><div class="lr">${esc(p.no)}</div></td><td data-l="Customer"><div>${esc(p.customer||"—")}</div></td><td data-l="Mode"><div>${esc(p.mode||"—")}</div></td><td data-l="Reference"><div>${esc(p.ref||"—")}</div></td><td data-l="Amount"><div><b>${inr(p.amount)}</b></div></td></tr>`).join("")}</tbody></table></div><p class="status">${rows.length} payments</p>`}
+function agingRows(){const t=new Date(today()+"T00:00:00");const by={};
+  outstanding().forEach(i=>{const c=invCalc(i);if(!c.balance)return;const ref=i.due||i.date||today();const d=Math.floor((t-new Date(ref+"T00:00:00"))/864e5);const k=i.customer||"(no name)";const r=by[k]||(by[k]={name:k,cur:0,a:0,b:0,c:0,total:0});
+    if(d<=0)r.cur+=c.balance;else if(d<=30)r.a+=c.balance;else if(d<=60)r.b+=c.balance;else r.c+=c.balance;r.total+=c.balance});
+  return Object.values(by).sort((x,y)=>y.total-x.total)}
+function reportsView(){const m=state.month==="all"?curMonth():state.month;const t=monthTotals(m);const ag=agingRows();
+  const sum=k=>ag.reduce((a,r)=>a+r[k],0);const cell=v=>v?inr(v):"—";
+  const cats={};state.data.expenses.filter(e=>inMonth(e.date,m)).forEach(e=>{const k=e.category||"Other";cats[k]=(cats[k]||0)+num(e.amount)});
+  const row=(l,v,cls)=>`<div class="${cls||""}"><span>${l}</span><span>${v}</span></div>`;
+  let h=billHead()+`<div class="toolbar">${billSeg()}${monthSel(false)}<span class="spacer"></span><button type="button" data-act="agingCsv">Export outstanding CSV</button></div><div class="grid2">`;
+  h+=`<section class="panel"><h2>Profit and loss · ${monthName(m)}</h2><div class="calc" style="margin:0">${row("Sales (before GST)",inr(t.taxable))}${row("Expenses","− "+inr(t.expenses))}${row("Net for the month",inr(t.taxable-t.expenses),"tot")}${row("Payments received",inr(t.collected))}</div><p class="status">Net is sales before GST minus recorded expenses. It is not an audited figure.</p></section>`;
+  h+=`<section class="panel"><h2>GST summary · ${monthName(m)}</h2><div class="calc" style="margin:0">${row("Taxable value",inr(t.taxable))}${row("CGST",inr(t.cgst))}${row("SGST",inr(t.sgst))}${row("IGST",inr(t.igst))}${row("Total GST on invoices",inr(t.gst),"tot")}${row("Invoice value",inr(t.sales))}</div><p class="status">${t.count} invoices dated in this month, excluding drafts and cancelled.</p></section>`;
+  h+=`<section class="panel"><h2>Expenses by category · ${monthName(m)}</h2>${hbars(Object.entries(cats).sort((a,b)=>b[1]-a[1]),"No expenses in this month.")}</section>`;
+  h+=`<section class="panel" style="grid-column:1/-1"><h2>Outstanding by customer (ageing)</h2>${ag.length?`<div class="tablebox" style="box-shadow:none"><table class="cards"><thead><tr><th>Customer</th><th>Not due</th><th>1-30 days</th><th>31-60 days</th><th>Over 60 days</th><th>Total</th></tr></thead><tbody>${ag.map(r=>`<tr style="cursor:default"><td data-l="Customer"><div><b>${esc(r.name)}</b></div></td><td data-l="Not due"><div>${cell(r.cur)}</div></td><td data-l="1-30"><div>${cell(r.a)}</div></td><td data-l="31-60"><div>${cell(r.b)}</div></td><td data-l="Over 60"><div class="${r.c?"due":""}">${cell(r.c)}</div></td><td data-l="Total"><div><b>${inr(r.total)}</b></div></td></tr>`).join("")}<tr style="cursor:default"><td data-l=""><div><b>Total</b></div></td><td data-l="Not due"><div>${cell(sum("cur"))}</div></td><td data-l="1-30"><div>${cell(sum("a"))}</div></td><td data-l="31-60"><div>${cell(sum("b"))}</div></td><td data-l="Over 60"><div>${cell(sum("c"))}</div></td><td data-l="Total"><div><b>${inr(sum("total"))}</b></div></td></tr></tbody></table></div>`:`<p class="empty">Nothing outstanding.</p>`}<p class="status">Days are counted from the due date, or the invoice date when no due date is set.</p></section>`;
+  return h+"</div>"}
+function agingCsv(){const q=v=>{v=String(v==null?"":v);if(/^[=+\-@]/.test(v))v="'"+v;return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
+  const lines=["Customer,Not due,1-30 days,31-60 days,Over 60 days,Total"].concat(agingRows().map(r=>[r.name,r.cur,r.a,r.b,r.c,r.total].map(q).join(",")));
+  saveFile(`tech-source-outstanding-${today()}.csv`,"﻿"+lines.join("\n"),"text/csv")}
+/* invoice form: line items and payments editors */
+const itemAmt=x=>Math.round(num(x.qty===""||x.qty==null?1:x.qty)*num(x.rate)*100)/100;
+function syncInvTotals(){const a=$("#f_amount"),r=$("#f_received");if(a)a.value=editing.items.reduce((s,x)=>s+itemAmt(x),0);if(r)r.value=editing.payments.reduce((s,p)=>s+num(p.amount),0);updateCalc()}
+function renderItems(){const box=$("#itemsBox");if(!box||!editing)return;const ro=!state.canWrite;
+  box.innerHTML=`<div class="subhead"><b>Line items</b>${ro?"":`<button type="button" data-act="addItem">+ Add line</button>`}</div><div class="edtable"><table><thead><tr><th>Description</th><th>LR no.</th><th>Qty</th><th>Rate (₹)</th><th>Amount</th><th></th></tr></thead><tbody>${editing.items.map((x,i)=>`<tr><td><input data-item="${i}" data-k="desc" value="${esc(x.desc||"")}" placeholder="Freight charges: Mumbai to Delhi" aria-label="Description"${ro?" readonly":""}></td><td><input data-item="${i}" data-k="lr" value="${esc(x.lr||"")}" aria-label="LR no." class="sm"${ro?" readonly":""}></td><td><input data-item="${i}" data-k="qty" type="number" min="0" step="any" value="${esc(x.qty==null?1:x.qty)}" aria-label="Quantity" class="xs"${ro?" readonly":""}></td><td><input data-item="${i}" data-k="rate" type="number" min="0" step="any" value="${esc(x.rate==null?"":x.rate)}" aria-label="Rate" class="sm"${ro?" readonly":""}></td><td class="r" id="itemAmt${i}">${inr(itemAmt(x))}</td><td>${ro||editing.items.length<2?"":`<button type="button" class="ghost" data-act="rmItem" data-i="${i}" aria-label="Remove line">✕</button>`}</td></tr>`).join("")}</tbody></table></div>`}
+function renderPays(){const box=$("#payBox");if(!box||!editing)return;const ro=!state.canWrite;
+  box.innerHTML=`<div class="subhead"><b>Payments received</b>${ro?"":`<button type="button" data-act="addPay">+ Add payment</button>`}</div>${editing.payments.length?`<div class="edtable"><table><thead><tr><th>Date</th><th>Amount (₹)</th><th>Mode</th><th>Reference (UTR / cheque)</th><th></th></tr></thead><tbody>${editing.payments.map((p,i)=>`<tr><td><input data-pay="${i}" data-k="date" type="date" value="${esc(p.date||"")}" aria-label="Payment date"${ro?" readonly":""}></td><td><input data-pay="${i}" data-k="amount" type="number" min="0" step="any" value="${esc(p.amount==null?"":p.amount)}" aria-label="Payment amount" class="sm"${ro?" readonly":""}></td><td><select data-pay="${i}" data-k="mode" aria-label="Payment mode"${ro?" disabled":""}><option value=""></option>${PAY_MODES.map(x=>`<option${p.mode===x?" selected":""}>${x}</option>`).join("")}</select></td><td><input data-pay="${i}" data-k="ref" value="${esc(p.ref||"")}" aria-label="Reference"${ro?" readonly":""}></td><td>${ro?"":`<button type="button" class="ghost" data-act="rmPay" data-i="${i}" aria-label="Remove payment">✕</button>`}</td></tr>`).join("")}</tbody></table></div>`:`<p class="status">No payments recorded for this invoice yet.</p>`}`}
+function onInvEditorInput(el){const k=el.dataset.k;
+  if(el.dataset.item!=null){const i=+el.dataset.item,x=editing.items[i];if(!x)return;x[k]=(k==="qty"||k==="rate")?(el.value===""?"":Number(el.value)):el.value;const c=$("#itemAmt"+i);if(c)c.textContent=inr(itemAmt(x))}
+  else if(el.dataset.pay!=null){const p=editing.payments[+el.dataset.pay];if(!p)return;p[k]=k==="amount"?(el.value===""?"":Number(el.value)):el.value}
+  syncInvTotals()}
+function invEditorAct(a,el){if(!editing||editing.kind!=="invoices")return false;
+  if(a==="addItem"){editing.items.push({desc:"",lr:"",qty:1,rate:""});renderItems()}
+  else if(a==="rmItem"){editing.items.splice(+el.dataset.i,1);renderItems()}
+  else if(a==="addPay"){const bal=invCalc(readForm()).balance;editing.payments.push({date:today(),amount:bal||"",mode:"",ref:""});renderPays()}
+  else if(a==="rmPay"){editing.payments.splice(+el.dataset.i,1);renderPays()}
+  else return false;
+  syncInvTotals();return true}
+function statementHtml(c){const co=company();const rows=[];
+  state.data.invoices.filter(i=>liveInv(i)&&sameCo(i.customer,c.company)).forEach(i=>{rows.push({date:i.date||"",text:"Invoice "+i.no+(i.lrs?" (LR "+i.lrs+")":""),debit:invCalc(i).total,credit:0});paymentsOf(i).forEach(p=>rows.push({date:p.date||i.date||"",text:"Payment for "+i.no+(p.mode?" by "+p.mode:"")+(p.ref?" ("+p.ref+")":""),debit:0,credit:num(p.amount)}))});
+  rows.sort((a,b)=>a.date.localeCompare(b.date)||(b.debit-a.debit));let bal=0;const m=n=>num(n).toLocaleString("en-IN",{minimumFractionDigits:2,maximumFractionDigits:2});
+  const body=rows.map(r=>{bal+=r.debit-r.credit;return `<tr><td>${esc(fdateLong(r.date))}</td><td>${esc(r.text)}</td><td class="r">${r.debit?m(r.debit):""}</td><td class="r">${r.credit?m(r.credit):""}</td><td class="r">${m(bal)}</td></tr>`}).join("");
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Statement ${esc(c.company)}</title><style>body{font:13px/1.5 Arial,Helvetica,sans-serif;color:#14213a;margin:0;background:#eef1f5}.pg{max-width:800px;margin:24px auto;background:#fff;padding:40px;border:1px solid #d5dbe3}h1{font-size:22px;margin:0;letter-spacing:.04em}.top{display:flex;justify-content:space-between;gap:24px;border-bottom:3px solid #16305c;padding-bottom:16px;margin-bottom:18px}.muted{color:#5b6b82}table{width:100%;border-collapse:collapse;margin-top:16px}th{background:#16305c;color:#fff;text-align:left;padding:8px 10px;font-size:11px;letter-spacing:.06em;text-transform:uppercase}td{padding:8px 10px;border-bottom:1px solid #d5dbe3}.r{text-align:right;white-space:nowrap}.tot td{font-weight:bold;border-top:2px solid #16305c}@media print{body{background:#fff}.pg{border:0;margin:0;max-width:none;padding:0}}</style></head><body><div class="pg"><div class="top"><div><b style="font-size:18px">${esc(co.name||"Tech Source Logistics")}</b><div class="muted">${esc(co.address||"").replace(/\n/g,"<br>")}</div><div>${co.gstin?"GSTIN: "+esc(co.gstin):""}</div></div><div style="text-align:right"><h1>ACCOUNT STATEMENT</h1><div class="muted">As on ${esc(fdateLong(today()))}</div></div></div><div><b>${esc(c.company)}</b><div class="muted">${esc(c.address||c.city||"")}</div>${c.gstin?`<div>GSTIN: ${esc(c.gstin)}</div>`:""}</div><table><thead><tr><th>Date</th><th>Particulars</th><th class="r">Billed (₹)</th><th class="r">Received (₹)</th><th class="r">Balance (₹)</th></tr></thead><tbody>${body||`<tr><td colspan="5">No transactions.</td></tr>`}<tr class="tot"><td colspan="4">Balance due</td><td class="r">₹ ${m(bal)}</td></tr></tbody></table></div></body></html>`}
+function openPrint(html,fallbackName){const doc=html.replace("</body>","<scr"+"ipt>window.onload=function(){setTimeout(function(){window.print()},250)}</scr"+"ipt></body>");const w=window.open("","_blank");
+  if(w){w.document.open();w.document.write(doc);w.document.close()}else saveFile(fallbackName,html,"text/html")}
+/* ---------- top bar, theme, side menu ---------- */
+function getTheme(){return document.documentElement.dataset.theme==="dark"?"dark":"light"}
+function renderTop(){const el=$("#top");if(!el)return;const dark=getTheme()==="dark";
+  el.innerHTML=`<button type="button" class="icon" data-act="toggleSide" aria-label="Show or hide menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><div class="brand"><div class="mark">TS</div><div><b>Tech Source</b><small>Logistics CRM</small></div></div><span class="spacer"></span><button type="button" data-act="theme" aria-pressed="${dark}" title="Switch between light and dark"><svg viewBox="0 0 24 24" aria-hidden="true">${dark?'<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4L7 17M17 7l1.4-1.4"/>':'<path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/>'}</svg><span>${dark?"Light mode":"Dark mode"}</span></button>${state.mode==="cloud"&&state.user?`<span class="who2"><span>${esc(state.user.email||"")}</span><small>${isOwner()?"Owner":"Staff"}</small></span><button type="button" data-act="signout">Sign out</button>`:""}`}
+document.addEventListener("click",e=>{const b=e.target.closest("[data-bill]");if(b){state.billView=b.dataset.bill;state.filter="";state.q="";state._nokeep=true;return render()}
+  const a=e.target.closest("[data-act]");if(!a)return;const k=a.dataset.act;
+  if(k==="theme"){const t=getTheme()==="dark"?"light":"dark";document.documentElement.dataset.theme=t;try{localStorage.setItem("ts-theme",t)}catch(_){}renderTop()}
+  else if(k==="toggleSide"){const s=$("#shell");const c=s.classList.toggle("collapsed");try{localStorage.setItem("ts-side",c?"1":"0")}catch(_){}}
+  else if(k==="agingCsv")agingCsv();
+  else if(k==="statement"){const c=state.detail&&state.data.customers.find(r=>r.id===state.detail.id);if(c)openPrint(statementHtml(c),"Statement.html")}
+  else invEditorAct(k,a)});
+document.addEventListener("input",e=>{if(editing&&editing.kind==="invoices"&&(e.target.dataset.item!=null||e.target.dataset.pay!=null))onInvEditorInput(e.target)});
+document.addEventListener("change",e=>{if(e.target.id==="monthSel"){state.month=e.target.value;render()}else if(e.target.id==="chartType"){state.chartType=e.target.value;render()}
+  else if(editing&&editing.kind==="invoices"&&e.target.dataset.pay!=null)onInvEditorInput(e.target)});
+state.month=curMonth();state.billView="invoices";state.chartType="sales";
+try{if(localStorage.getItem("ts-side")==="1")$("#shell").classList.add("collapsed")}catch(_){}
+
+
 /* ---------- events ---------- */
-function go(tab,filter){state.detail=null;state._nokeep=true;state.tab=tab;state.filter=filter||"";state.q="";if(tab==="leads"&&filter)state.leadView="list";render();window.scrollTo(0,0)}
+function go(tab,filter){state.detail=null;state._nokeep=true;state.tab=tab;state.filter=filter||"";state.q="";if(tab==="invoices"){if(["payments","expenses","reports"].includes(filter)){state.billView=filter;state.filter=""}else state.billView="invoices"}if(tab==="leads"&&filter)state.leadView="list";render();window.scrollTo(0,0)}
 document.addEventListener("click",e=>{
   const tab=e.target.closest("[data-tab]");if(tab)return go(tab.dataset.tab);
   const g=e.target.closest("[data-go]");if(g){const [t,f]=g.dataset.go.split(":");return go(t,f)}
@@ -475,7 +611,7 @@ document.addEventListener("drop",e=>{const c=e.target.closest&&e.target.closest(
 /* ---------- data layer ---------- */
 /* Two backends behind one small API: "demo" keeps data in this browser, "cloud" uses Supabase (Postgres + login). */
 let sb=null;
-const DEMO_KEY="ts-crm-demo-v2";
+const DEMO_KEY="ts-crm-demo-v3";
 const COL={activities:{by:"author",text:"body",type:"kind"},leads:{from:"origin",to:"destination"},shipments:{from:"origin",to:"destination"},invoices:{no:"invoice_no",desc:"description"}};
 const snake=k=>k.replace(/[A-Z]/g,m=>"_"+m.toLowerCase());
 const colName=(kind,k)=>(COL[kind]&&COL[kind][k])||snake(k);
@@ -488,11 +624,11 @@ function toRow(kind,o){const types={};SCHEMA[kind].fields.forEach(f=>types[f[0]]
     if(k==="createdAt"||k==="updatedAt"){r[snake(k)]=new Date(o[k]).toISOString();continue}
     if(k==="total"&&kind==="invoices"){r.total=num(o[k]);continue}
     if(!(k in types))continue;
-    let v=o[k];if(types[k]==="bool")v=!!v;else if(v===""||v==null)v=null;else if(types[k]==="number")v=Number(v);
+    let v=o[k];if(types[k]==="json")v=Array.isArray(v)?v:null;else if(types[k]==="bool")v=!!v;else if(v===""||v==null)v=null;else if(types[k]==="number")v=Number(v);
     r[colName(kind,k)]=v}
   return r}
 function fromRow(kind,row){const o={id:row.id};
-  SCHEMA[kind].fields.forEach(f=>{const v=row[colName(kind,f[0])];o[f[0]]=f[2]==="bool"?!!v:v==null?"":(f[2]==="number"?Number(v):v)});
+  SCHEMA[kind].fields.forEach(f=>{const v=row[colName(kind,f[0])];o[f[0]]=f[2]==="json"?(Array.isArray(v)?v:[]):f[2]==="bool"?!!v:v==null?"":(f[2]==="number"?Number(v):v)});
   o.createdAt=row.created_at?Date.parse(row.created_at):0;o.updatedAt=row.updated_at?Date.parse(row.updated_at):0;
   if(kind==="invoices"&&row.total!=null)o.total=Number(row.total);
   return o}
@@ -517,7 +653,11 @@ function makeDb(backend){return{collection(kind){return{doc(id){id=id||uid();ret
 /* ---------- demo mode ---------- */
 function demoSeed(){const now=Date.now(),t=today();const e=(o,i)=>Object.assign({example:true,createdAt:now-i*1000,updatedAt:now-i*1000},o);
   const act=(i,pk,pid,type,text,x)=>Object.assign({id:"ex-a"+i,example:true,parentKind:pk,parentId:pid,type,text,due:"",done:false,by:"Sales",createdAt:now-i*36e5*7,updatedAt:now-i*36e5*7},x||{});
-  return{settings:[],activities:[
+  return{settings:[],expenses:[
+    e({id:"ex-x1",date:addDays(-6),category:"Truck hire",amount:28000,paidTo:"Om Sai Roadlines",mode:"NEFT / RTGS",ref:"UTR884213",vehicle:"TSL-24860",notes:""},11),
+    e({id:"ex-x2",date:addDays(-4),category:"Fuel",amount:9200,paidTo:"HP Petrol Pump",mode:"UPI",ref:"",vehicle:"MH04 AB 1234",notes:""},12),
+    e({id:"ex-x3",date:addDays(-2),category:"Toll",amount:3150,paidTo:"FASTag",mode:"Other",ref:"",vehicle:"MH04 AB 1234",notes:""},13),
+    e({id:"ex-x4",date:addDays(-1),category:"Loading / unloading",amount:1800,paidTo:"",mode:"Cash",ref:"",vehicle:"TSL-24871",notes:""},14)],activities:[
     act(1,"leads","ex-l1","task","Send revised rate quote",{due:addDays(1)}),
     act(2,"leads","ex-l1","call","Spoke to Ramesh. Needs 6-8 trucks a month. Rate to be discussed again."),
     act(3,"leads","ex-l1","stage","Contacted → Quote sent"),
@@ -535,7 +675,7 @@ function demoSeed(){const now=Date.now(),t=today();const e=(o,i)=>Object.assign(
     e({id:"ex-s1",lr:"TSL-24871",customer:"Kaveri Foods Pvt Ltd",from:"Mumbai",to:"Delhi",mode:"Road",status:"In transit",vehicle:"MH04 AB 1234",driver:"Rajesh",driverPhone:"9800000005",weight:"9 MT",dispatch:addDays(-5),eta:addDays(-1),freight:42000,invoice:"",notes:""},7),
     e({id:"ex-s2",lr:"TSL-24860",customer:"Kaveri Foods Pvt Ltd",from:"Mumbai",to:"Jaipur",mode:"Road",status:"Delivered",vehicle:"MH04 CD 5678",driver:"Mahesh",driverPhone:"",weight:"7 MT",dispatch:addDays(-8),eta:addDays(-5),freight:36000,invoice:"",notes:"POD not received yet"},8)],
    invoices:[
-    e({id:"ex-i1",no:"TSL/DEMO/001",date:addDays(-23),customer:"Kaveri Foods Pvt Ltd",gstin:"27ABCDE1234F1Z5",lrs:"TSL-24790",desc:"Freight charges: Mumbai to Delhi",amount:42000,other:1500,gstRate:"12%",gstType:"CGST + SGST",due:addDays(-3),status:"Partly paid",received:20000,payRef:"",notes:"",total:48720},9),
+    e({id:"ex-i1",no:"TSL/DEMO/001",date:addDays(-23),customer:"Kaveri Foods Pvt Ltd",gstin:"27ABCDE1234F1Z5",lrs:"TSL-24790",desc:"Freight charges: Mumbai to Delhi",amount:42000,other:1500,gstRate:"12%",gstType:"CGST + SGST",due:addDays(-3),status:"Partly paid",received:20000,payRef:"",notes:"",total:48720,payments:[{date:addDays(-10),amount:20000,mode:"NEFT / RTGS",ref:"UTR552190"}]},9),
     e({id:"ex-i2",no:"TSL/DEMO/002",date:addDays(-7),customer:"Kaveri Foods Pvt Ltd",gstin:"27ABCDE1234F1Z5",lrs:"TSL-24833",desc:"Freight charges: Mumbai to Pune",amount:18000,other:"",gstRate:"0% (RCM / exempt)",gstType:"CGST + SGST",due:addDays(23),status:"Sent",received:"",payRef:"",notes:"",total:18000},10)]}}
 function startDemo(){state.mode="demo";let d=null;
   try{d=JSON.parse(localStorage.getItem(DEMO_KEY)||"null")}catch(_){}

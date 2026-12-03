@@ -6,6 +6,7 @@
 <meta name="robots" content="noindex,nofollow">
 <title>Tech Source CRM</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23e8a317'/%3E%3Ctext x='16' y='22' text-anchor='middle' font-family='Arial' font-weight='700' font-size='15' fill='%233a2700'%3ETS%3C/text%3E%3C/svg%3E">
+<script>try{document.documentElement.dataset.theme=localStorage.getItem("ts-theme")==="dark"?"dark":"light"}catch(e){document.documentElement.dataset.theme="light"}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@500&display=swap">
 <link rel="stylesheet" href="styles.css">
@@ -13,8 +14,11 @@
 <body>
 <div class="gate" id="gate" hidden></div>
 <div class="app" id="app" hidden>
-  <aside class="side" id="side"></aside>
-  <div class="main"><div class="inner" id="main"></div></div>
+  <header class="top" id="top"></header>
+  <div class="shell" id="shell">
+    <aside class="side" id="side"></aside>
+    <div class="main"><div class="inner" id="main"></div></div>
+  </div>
 </div>
 <div id="layer"></div>
 <noscript>Please turn on JavaScript to use Tech Source CRM.</noscript>
