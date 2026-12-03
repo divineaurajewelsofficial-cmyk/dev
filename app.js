@@ -207,8 +207,8 @@ function listView(kind){
     body=rows.map(s=>{const late=ACTIVE_SHIP.includes(s.status)&&s.eta&&s.eta<t;return `<tr data-open="shipments" data-id="${esc(s.id)}"><td data-l="LR no."><div><span class="lr">${esc(s.lr)}</span>${ex(s)}</div></td><td data-l="Customer"><div>${esc(s.customer||"—")}</div></td><td data-l="Route"><div>${route(s)||"—"}<span class="sub">${esc(s.mode||"")}</span></div></td><td data-l="Vehicle"><div>${esc(s.vehicle||"—")}${s.driver?`<span class="sub">${esc(s.driver)}</span>`:""}</div></td><td data-l="Dispatch"><div>${fdate(s.dispatch)||"—"}</div></td><td data-l="ETA"><div class="${late?"due":""}">${fdate(s.eta)||"—"}${late?" · late":""}</div></td><td data-l="Status"><div>${pill(s.status,SHIP_PILL)}${s.invoice?`<span class="sub">${esc(s.invoice)}</span>`:""}</div></td><td data-l="Freight"><div>${s.freight?inr(s.freight):"—"}</div></td></tr>`})}
   else if(kind==="expenses"){hcols=["Date","Category","Paid to","Vehicle / LR","Mode","Reference","Amount"];
     body=rows.map(x=>`<tr data-open="expenses" data-id="${esc(x.id)}"><td data-l="Date"><div>${fdate(x.date)||"—"}${ex(x)}</div></td><td data-l="Category"><div><b>${esc(x.category||"Other")}</b>${x.notes?`<span class="sub">${esc(x.notes)}</span>`:""}</div></td><td data-l="Paid to"><div>${esc(x.paidTo||"—")}</div></td><td data-l="Vehicle / LR"><div class="lr">${esc(x.vehicle||"—")}</div></td><td data-l="Mode"><div>${esc(x.mode||"—")}</div></td><td data-l="Reference"><div>${esc(x.ref||"—")}</div></td><td data-l="Amount"><div><b>${inr(x.amount)}</b></div></td></tr>`)}
-  else{hcols=["Invoice no.","Date","Customer","LR nos.","Total","Received","Balance","Due","Status"];
-    body=rows.map(i=>{const c=invCalc(i);const late=invOpen(i)&&i.due&&i.due<t;return `<tr data-open="invoices" data-id="${esc(i.id)}"><td data-l="Invoice"><div><span class="lr">${esc(i.no)}</span>${ex(i)}</div></td><td data-l="Date"><div>${fdate(i.date)||"—"}</div></td><td data-l="Customer"><div>${esc(i.customer||"—")}</div></td><td data-l="LR nos."><div class="lr">${esc(i.lrs||"—")}</div></td><td data-l="Total"><div><b>${inr(c.total)}</b>${c.gst?`<span class="sub">incl. GST ${inr(c.gst)}</span>`:""}</div></td><td data-l="Received"><div>${c.received?inr(c.received):"—"}</div></td><td data-l="Balance"><div class="${invOpen(i)&&c.balance?"due":""}">${i.status==="Cancelled"?"—":inr(c.balance)}</div></td><td data-l="Due"><div class="${late?"due":""}">${fdate(i.due)||"—"}${late?" · overdue":""}</div></td><td data-l="Status"><div>${pill(i.status,INV_PILL)}</div></td></tr>`})}
+  else{hcols=["Invoice no.","Date","Customer","LR nos.","Total","Received","Balance","Due","Status","PDF"];
+    body=rows.map(i=>{const c=invCalc(i);const late=invOpen(i)&&i.due&&i.due<t;return `<tr data-open="invoices" data-id="${esc(i.id)}"><td data-l="Invoice"><div><span class="lr">${esc(i.no)}</span>${ex(i)}</div></td><td data-l="Date"><div>${fdate(i.date)||"—"}</div></td><td data-l="Customer"><div>${esc(i.customer||"—")}</div></td><td data-l="LR nos."><div class="lr">${esc(i.lrs||"—")}</div></td><td data-l="Total"><div><b>${inr(c.total)}</b>${c.gst?`<span class="sub">incl. GST ${inr(c.gst)}</span>`:""}</div></td><td data-l="Received"><div>${c.received?inr(c.received):"—"}</div></td><td data-l="Balance"><div class="${invOpen(i)&&c.balance?"due":""}">${i.status==="Cancelled"?"—":inr(c.balance)}</div></td><td data-l="Due"><div class="${late?"due":""}">${fdate(i.due)||"—"}${late?" · overdue":""}</div></td><td data-l="Status"><div>${pill(i.status,INV_PILL)}</div></td><td data-l="PDF"><div><button type="button" data-act="pdfInv" data-id="${esc(i.id)}" aria-label="Download PDF of ${esc(i.no)}">PDF</button></div></td></tr>`})}
   return h+`<div class="tablebox"><table class="cards"><thead><tr>${hcols.map(x=>`<th>${x}</th>`).join("")}</tr></thead><tbody>${body.join("")}</tbody></table></div><p class="status">${rows.length} of ${state.data[kind].length}${kind==="expenses"?" · "+inr(rows.reduce((a,x)=>a+num(x.amount),0))+" total":""}</p>`;
 }
 
@@ -256,7 +256,7 @@ function detailView(){
   top+=cbtn("call","Log call")+cbtn("task","Add task")+cbtn("meeting","Add meeting");
   if(w&&lead&&!state.data.customers.some(c=>sameCo(c.company,r.company)))top+=`<button type="button" data-act="convert">Won → Customer</button>`;
   if(w&&!lead)top+=`<button type="button" data-act="newShip">New shipment</button><button type="button" data-act="newInv">New invoice</button>`;
-  if(!lead&&state.dl)top+=`<button type="button" data-act="statement">Statement</button>`;
+  if(!lead&&state.dl)top+=`<button type="button" data-act="pdfStmt">Statement PDF</button><button type="button" data-act="statement">Print statement</button>`;
   if(w)top+=`<button type="button" class="primary" data-act="editRec">Edit</button>`;
   top+=`</div>`;
   const secs=[["overview","Overview",""],["activities","Activities",acts.length],["shipments","Shipments",ships.length],["billing","Billing",invs.length],["details","All details",""]];
@@ -338,7 +338,7 @@ function openForm(kind,id,preset,extra){
       if(!state.data.customers.some(c=>(c.company||"").toLowerCase()===(rec.company||"").toLowerCase()))b.push(`<button type="button" data-act="convert">Won → Make customer</button>`)}
     if(kind==="customers"&&state.canWrite)b.push(`<button type="button" data-act="newShip">New shipment</button>`,`<button type="button" data-act="newInv">New invoice</button>`);
     if(kind==="shipments"&&state.canWrite&&!rec.invoice&&rec.status!=="Cancelled")b.push(`<button type="button" class="primary" data-act="billShip">Create invoice</button>`);
-    if(kind==="invoices"){if(state.dl)b.push(`<button type="button" class="primary" data-act="dlInv">Print / PDF invoice</button>`);
+    if(kind==="invoices"){if(state.dl)b.push(`<button type="button" class="primary" data-act="pdfInv">Download PDF</button>`,`<button type="button" data-act="dlInv">Print</button>`);
       if(state.canWrite&&invOpen(rec))b.push(`<button type="button" data-act="markPaid">Mark fully paid</button>`)}}
   const quick=b.length?`<div class="quick">${b.join("")}</div>`:"";
   const meta=rec&&rec.updatedAt?`<p class="status">Last updated ${new Date(rec.updatedAt).toLocaleString("en-IN",{day:"numeric",month:"short",hour:"numeric",minute:"2-digit"})}</p>`:"";
@@ -522,7 +522,7 @@ function reportsView(){const m=state.month==="all"?curMonth():state.month;const 
   const sum=k=>ag.reduce((a,r)=>a+r[k],0);const cell=v=>v?inr(v):"—";
   const cats={};state.data.expenses.filter(e=>inMonth(e.date,m)).forEach(e=>{const k=e.category||"Other";cats[k]=(cats[k]||0)+num(e.amount)});
   const row=(l,v,cls)=>`<div class="${cls||""}"><span>${l}</span><span>${v}</span></div>`;
-  let h=billHead()+`<div class="toolbar">${billSeg()}${monthSel(false)}<span class="spacer"></span><button type="button" data-act="agingCsv">Export outstanding CSV</button></div><div class="grid2">`;
+  let h=billHead()+`<div class="toolbar">${billSeg()}${monthSel(false)}<span class="spacer"></span><button type="button" data-act="pdfAging">Outstanding PDF</button><button type="button" data-act="agingCsv">Export outstanding CSV</button></div><div class="grid2">`;
   h+=`<section class="panel"><h2>Profit and loss · ${monthName(m)}</h2><div class="calc" style="margin:0">${row("Sales (before GST)",inr(t.taxable))}${row("Expenses","− "+inr(t.expenses))}${row("Net for the month",inr(t.taxable-t.expenses),"tot")}${row("Payments received",inr(t.collected))}</div><p class="status">Net is sales before GST minus recorded expenses. It is not an audited figure.</p></section>`;
   h+=`<section class="panel"><h2>GST summary · ${monthName(m)}</h2><div class="calc" style="margin:0">${row("Taxable value",inr(t.taxable))}${row("CGST",inr(t.cgst))}${row("SGST",inr(t.sgst))}${row("IGST",inr(t.igst))}${row("Total GST on invoices",inr(t.gst),"tot")}${row("Invoice value",inr(t.sales))}</div><p class="status">${t.count} invoices dated in this month, excluding drafts and cancelled.</p></section>`;
   h+=`<section class="panel"><h2>Expenses by category · ${monthName(m)}</h2>${hbars(Object.entries(cats).sort((a,b)=>b[1]-a[1]),"No expenses in this month.")}</section>`;
@@ -573,6 +573,74 @@ document.addEventListener("change",e=>{if(e.target.id==="monthSel"){state.month=
 state.month=curMonth();state.billView="invoices";state.chartType="sales";
 try{if(localStorage.getItem("ts-side")==="1")$("#shell").classList.add("collapsed")}catch(_){}
 
+
+/* ---------- PDF files (jsPDF, loaded only when first needed) ---------- */
+let pdfLib=null;
+function loadScript(src){return new Promise((ok,no)=>{const s=document.createElement("script");s.src=src;s.onload=ok;s.onerror=()=>no(new Error("Could not load "+src));document.head.appendChild(s)})}
+function loadPdfLib(){if(!pdfLib)pdfLib=loadScript("vendor/jspdf.umd.min.js").then(()=>loadScript("vendor/jspdf.plugin.autotable.min.js")).catch(e=>{pdfLib=null;throw e});return pdfLib}
+/* The built-in PDF fonts only cover Latin letters, so the rupee sign and arrows are written out. */
+const px=v=>String(v==null?"":v).replace(/₹\s?/g,"Rs. ").replace(/→/g,"to").replace(/[–—]/g,"-").replace(/[“”]/g,'"').replace(/[‘’]/g,"'").replace(/[^\x09\x0A\x20-\x7E\xA0-\xFF]/g,"?");
+const pm=n=>num(n).toLocaleString("en-IN",{minimumFractionDigits:2,maximumFractionDigits:2});
+const safeName=s=>String(s||"").replace(/[^A-Za-z0-9_-]+/g,"-").replace(/^-+|-+$/g,"")||"file";
+const NAVY=[22,48,92],INK=[20,33,58],MUTED=[91,107,130],LINE=[213,219,227];
+function pdfStart(title,rightLines){const doc=new window.jspdf.jsPDF({unit:"pt",format:"a4"});const co=company();const W=doc.internal.pageSize.getWidth(),M=40;let y=54;
+  doc.setTextColor(...INK);doc.setFont("helvetica","bold");doc.setFontSize(16);doc.text(px(co.name||"Tech Source Logistics"),M,y);
+  doc.setFontSize(18);doc.text(title,W-M,y,{align:"right"});
+  doc.setFont("helvetica","normal");doc.setFontSize(9.5);doc.setTextColor(...MUTED);
+  let ly=y+15;const left=[].concat(doc.splitTextToSize(px(co.address||""),270)).filter(Boolean);
+  const contact=[co.phone,co.email].filter(Boolean).join("  |  ");if(contact)left.push(px(contact));
+  left.forEach(t=>{doc.text(t,M,ly);ly+=12});
+  doc.setTextColor(...INK);const ids=[co.gstin?"GSTIN: "+co.gstin:"",co.pan?"PAN: "+co.pan:""].filter(Boolean).join("    ");if(ids){doc.text(px(ids),M,ly);ly+=12}
+  let ry=y+15;rightLines.forEach(([t,bold])=>{doc.setFont("helvetica",bold?"bold":"normal");doc.setTextColor(...(bold?INK:MUTED));doc.text(px(t),W-M,ry,{align:"right"});ry+=12});
+  y=Math.max(ly,ry)+4;doc.setDrawColor(...NAVY);doc.setLineWidth(2);doc.line(M,y,W-M,y);
+  return{doc,W,M,y:y+20}}
+function pdfLabel(doc,t,x,y,opt){doc.setFont("helvetica","normal");doc.setFontSize(7.5);doc.setTextColor(...MUTED);doc.text(t.toUpperCase(),x,y,opt||{});doc.setFontSize(9.5);doc.setTextColor(...INK)}
+function pdfBlock(p,label,text,width){if(!text)return;const lines=p.doc.splitTextToSize(px(text),width||300);pdfRoom(p,20+lines.length*12);pdfLabel(p.doc,label,p.M,p.y);p.y+=12;p.doc.setTextColor(...MUTED);lines.forEach(l=>{p.doc.text(l,p.M,p.y);p.y+=12});p.doc.setTextColor(...INK);p.y+=6}
+function pdfRoom(p,h){if(p.y+h>p.doc.internal.pageSize.getHeight()-50){p.doc.addPage();p.y=50}}
+function pdfFooter(doc){const n=doc.getNumberOfPages(),W=doc.internal.pageSize.getWidth(),H=doc.internal.pageSize.getHeight();for(let i=1;i<=n;i++){doc.setPage(i);doc.setFont("helvetica","normal");doc.setFontSize(8);doc.setTextColor(...MUTED);doc.text("Page "+i+" of "+n,W-40,H-24,{align:"right"});doc.text("This is a computer generated document.",40,H-24)}}
+const TBL={theme:"plain",styles:{font:"helvetica",fontSize:9.5,textColor:INK,cellPadding:6,lineColor:LINE,lineWidth:{bottom:.6}},headStyles:{fillColor:NAVY,textColor:255,fontSize:8,fontStyle:"bold"}};
+function invoicePdfDoc(i){const co=company();const c=invCalc(i);const cust=state.data.customers.find(x=>sameCo(x.company,i.customer))||{};
+  const p=pdfStart("TAX INVOICE",[[i.no||"",true],["Date: "+fdateLong(i.date)]].concat(i.due?[["Due: "+fdateLong(i.due)]]:[]));const{doc,W,M}=p;
+  pdfLabel(doc,"Bill to",M,p.y);if(i.lrs)pdfLabel(doc,"LR / Docket nos.",W-M,p.y,{align:"right"});
+  let y=p.y+13;doc.setFont("helvetica","bold");doc.setFontSize(11);doc.text(px(i.customer||""),M,y);
+  doc.setFont("helvetica","normal");doc.setFontSize(9.5);if(i.lrs)doc.text(doc.splitTextToSize(px(i.lrs),200),W-M,y,{align:"right"});
+  y+=13;doc.setTextColor(...MUTED);doc.splitTextToSize(px(cust.address||cust.city||""),280).filter(Boolean).forEach(l=>{doc.text(l,M,y);y+=12});
+  doc.setTextColor(...INK);const g=i.gstin||cust.gstin;if(g){doc.text("GSTIN: "+px(g),M,y);y+=12}
+  const body=itemsOf(i).map((x,n)=>[String(n+1),px(x.desc||"Freight / transportation charges"),px(x.lr||""),"9965",String(x.qty==null||x.qty===""?1:x.qty),pm(x.rate),pm(itemAmt(x))]);
+  if(num(i.other))body.push(["","Other charges","","","","",pm(i.other)]);
+  doc.autoTable(Object.assign({},TBL,{startY:y+10,margin:{left:M,right:M},head:[["#","Description","LR no.","SAC","Qty","Rate (Rs.)","Amount (Rs.)"]],body,columnStyles:{0:{cellWidth:24},3:{cellWidth:40},4:{halign:"right",cellWidth:40},5:{halign:"right",cellWidth:76},6:{halign:"right",cellWidth:86}},didParseCell:d=>{if(d.section==="head"&&d.column.index>=4)d.cell.styles.halign="right"}}));
+  const sum=[["Taxable value",pm(c.taxable)]];
+  if(c.rate){if(i.gstType==="IGST")sum.push(["IGST @ "+c.rate+"%",pm(c.gst)]);else sum.push(["CGST @ "+c.rate/2+"%",pm(c.gst/2)],["SGST @ "+c.rate/2+"%",pm(c.gst/2)])}else sum.push(["GST","Nil"]);
+  sum.push(["Total","Rs. "+pm(c.total)]);if(c.received)sum.push(["Received",pm(c.received)],["Balance due","Rs. "+pm(c.balance)]);
+  doc.autoTable(Object.assign({},TBL,{startY:doc.lastAutoTable.finalY+8,margin:{left:W-M-250,right:M},body:sum,columnStyles:{1:{halign:"right"}},didParseCell:d=>{const t=d.row.raw[0];if(t==="Total"||t==="Balance due"){d.cell.styles.fontStyle="bold";if(t==="Total")d.cell.styles.fontSize=11}}}));
+  p.y=doc.lastAutoTable.finalY+22;
+  pdfBlock(p,"Amount in words","Rupees "+words(c.total)+" Only",W-2*M);
+  const pays=paymentsOf(i);if(pays.length)pdfBlock(p,"Payments received",pays.map(x=>[fdateLong(x.date),x.mode,x.ref].filter(Boolean).join(" | ")+": Rs. "+pm(x.amount)).join("\n"),W-2*M);
+  if(!c.rate)pdfBlock(p,"Note","GST payable by the recipient under reverse charge, where applicable.",W-2*M);
+  pdfBlock(p,"Bank details",co.bank,300);pdfBlock(p,"Terms",co.terms,W-2*M);pdfBlock(p,"Notes",i.notes,W-2*M);
+  pdfRoom(p,80);p.y+=20;doc.setFont("helvetica","normal");doc.setFontSize(9.5);doc.setTextColor(...INK);doc.text("For "+px(co.name||"Tech Source Logistics"),W-M,p.y,{align:"right"});doc.setTextColor(...MUTED);doc.text("Authorised signatory",W-M,p.y+48,{align:"right"});
+  pdfFooter(doc);return doc}
+function ledgerRows(c){const rows=[];
+  state.data.invoices.filter(i=>liveInv(i)&&sameCo(i.customer,c.company)).forEach(i=>{rows.push({date:i.date||"",text:"Invoice "+i.no+(i.lrs?" (LR "+i.lrs+")":""),debit:invCalc(i).total,credit:0});paymentsOf(i).forEach(x=>rows.push({date:x.date||i.date||"",text:"Payment for "+i.no+(x.mode?" by "+x.mode:"")+(x.ref?" ("+x.ref+")":""),debit:0,credit:num(x.amount)}))});
+  return rows.sort((a,b)=>a.date.localeCompare(b.date)||(b.debit-a.debit))}
+function statementPdfDoc(c){const p=pdfStart("ACCOUNT STATEMENT",[["As on "+fdateLong(today())]]);const{doc,W,M}=p;
+  pdfLabel(doc,"Customer",M,p.y);let y=p.y+13;doc.setFont("helvetica","bold");doc.setFontSize(11);doc.text(px(c.company||""),M,y);doc.setFont("helvetica","normal");doc.setFontSize(9.5);
+  y+=13;doc.setTextColor(...MUTED);doc.splitTextToSize(px(c.address||c.city||""),280).filter(Boolean).forEach(l=>{doc.text(l,M,y);y+=12});doc.setTextColor(...INK);if(c.gstin){doc.text("GSTIN: "+px(c.gstin),M,y);y+=12}
+  let bal=0,bil=0,rec=0;const body=ledgerRows(c).map(r=>{bal+=r.debit-r.credit;bil+=r.debit;rec+=r.credit;return[fdateLong(r.date),px(r.text),r.debit?pm(r.debit):"",r.credit?pm(r.credit):"",pm(bal)]});
+  if(!body.length)body.push(["","No transactions.","","",""]);
+  doc.autoTable(Object.assign({},TBL,{startY:y+10,margin:{left:M,right:M},head:[["Date","Particulars","Billed (Rs.)","Received (Rs.)","Balance (Rs.)"]],body,foot:[["","Total",pm(bil),pm(rec),"Rs. "+pm(bal)]],footStyles:{fontStyle:"bold",textColor:INK,lineWidth:{top:1.2},lineColor:NAVY},showFoot:"lastPage",columnStyles:{0:{cellWidth:72},2:{halign:"right",cellWidth:86},3:{halign:"right",cellWidth:86},4:{halign:"right",cellWidth:92}},didParseCell:d=>{if(d.section!=="body"&&d.column.index>=2)d.cell.styles.halign="right"}}));
+  pdfFooter(doc);return doc}
+function agingPdfDoc(){const p=pdfStart("OUTSTANDING REPORT",[["As on "+fdateLong(today())]]);const{doc,M}=p;const ag=agingRows();const s=k=>ag.reduce((a,r)=>a+r[k],0);const v=n=>n?pm(n):"-";
+  doc.autoTable(Object.assign({},TBL,{startY:p.y,margin:{left:M,right:M},head:[["Customer","Not due","1-30 days","31-60 days","Over 60 days","Total (Rs.)"]],body:ag.length?ag.map(r=>[px(r.name),v(r.cur),v(r.a),v(r.b),v(r.c),pm(r.total)]):[["Nothing outstanding.","","","","",""]],foot:[["Total",v(s("cur")),v(s("a")),v(s("b")),v(s("c")),pm(s("total"))]],footStyles:{fontStyle:"bold",textColor:INK,lineWidth:{top:1.2},lineColor:NAVY},showFoot:"lastPage",didParseCell:d=>{if(d.column.index>=1)d.cell.styles.halign="right"}}));
+  pdfFooter(doc);return doc}
+async function makePdf(build,name,btn){const old=btn?btn.textContent:"";if(btn){btn.disabled=true;btn.textContent="Preparing PDF…"}
+  try{await loadPdfLib();const doc=build();if(window.__pdfTest)window.__pdfTest={name,bytes:doc.output("arraybuffer").byteLength,pages:doc.getNumberOfPages()};doc.save(name);toast("PDF downloaded")}
+  catch(e){console.error(e);toast("Could not make the PDF. Use Print instead.")}
+  finally{if(btn&&btn.isConnected){btn.disabled=false;btn.textContent=old}}}
+document.addEventListener("click",e=>{const a=e.target.closest("[data-act]");if(!a)return;const k=a.dataset.act;
+  if(k==="pdfInv"){const i=state.data.invoices.find(r=>r.id===(a.dataset.id||(editing&&editing.id)));if(i){e.stopPropagation();makePdf(()=>invoicePdfDoc(i),"Invoice-"+safeName(i.no)+".pdf",a)}}
+  else if(k==="pdfStmt"){const c=state.detail&&state.data.customers.find(r=>r.id===state.detail.id);if(c)makePdf(()=>statementPdfDoc(c),"Statement-"+safeName(c.company)+"-"+today()+".pdf",a)}
+  else if(k==="pdfAging")makePdf(agingPdfDoc,"Outstanding-"+today()+".pdf",a)},true);
 
 /* ---------- events ---------- */
 function go(tab,filter){state.detail=null;state._nokeep=true;state.tab=tab;state.filter=filter||"";state.q="";if(tab==="invoices"){if(["payments","expenses","reports"].includes(filter)){state.billView=filter;state.filter=""}else state.billView="invoices"}if(tab==="leads"&&filter)state.leadView="list";render();window.scrollTo(0,0)}
