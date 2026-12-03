@@ -196,6 +196,13 @@ create policy settings_insert on public.settings for insert to authenticated wit
 drop policy if exists settings_update on public.settings;
 create policy settings_update on public.settings for update to authenticated using (public.is_owner()) with check (public.is_owner());
 
+-- Table access for signed-in users. The policies above decide which rows they actually get.
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on public.leads, public.customers, public.shipments, public.invoices, public.activities to authenticated;
+grant select, insert, update on public.settings to authenticated;
+grant select, update on public.profiles to authenticated;
+grant execute on function public.is_member(), public.is_owner() to authenticated;
+
 -- Signed-out visitors get nothing.
 revoke all on public.profiles, public.leads, public.customers, public.shipments, public.invoices, public.settings, public.activities from anon;
 
