@@ -582,104 +582,112 @@ function loadPdfLib(){if(!pdfLib)pdfLib=loadScript("vendor/jspdf.umd.min.js").th
 const px=v=>String(v==null?"":v).replace(/₹\s?/g,"Rs. ").replace(/→/g,"to").replace(/[–—]/g,"-").replace(/[“”]/g,'"').replace(/[‘’]/g,"'").replace(/[^\x09\x0A\x20-\x7E\xA0-\xFF]/g,"?");
 const pm=n=>num(n).toLocaleString("en-IN",{minimumFractionDigits:2,maximumFractionDigits:2});
 const safeName=s=>String(s||"").replace(/[^A-Za-z0-9_-]+/g,"-").replace(/^-+|-+$/g,"")||"file";
-const NAVY=[22,48,92],INK=[20,33,58],MUTED=[91,107,130],LINE=[213,219,227],SOFT=[245,247,250],AMBER=[232,163,23],AMBERINK=[58,39,0],AMBERSOFT=[253,243,220],PALE=[197,210,230],GREEN=[31,138,91],RED=[194,58,58],WARN=[178,106,0];
+/* PDF colours: change these few lines to restyle every document. */
+const NAVY=[22,48,92],ACCENT=[42,95,181],HILITE=[232,163,23],INK=[20,33,58],MUTED=[91,107,130],LINE=[208,217,230],TINT=[241,245,251],GREEN=[23,122,77],GREENSOFT=[224,243,233],RED=[176,42,42],WARN=[150,90,0],WARNSOFT=[253,240,210];
 const PM=36;
-/* Shared page head: navy band with monogram, company details and the document title. */
-function pdfStart(title,sub){const doc=new window.jspdf.jsPDF({unit:"pt",format:"a4"});const co=company();const W=doc.internal.pageSize.getWidth(),M=PM;const name=co.name||"Tech Source Logistics";
-  doc.setFillColor(...NAVY);doc.rect(0,0,W,106,"F");doc.setFillColor(...AMBER);doc.rect(0,106,W,4,"F");
-  doc.roundedRect(M,28,50,50,8,8,"F");
-  const ini=px(name).trim().split(/\s+/).slice(0,2).map(x=>x[0]||"").join("").toUpperCase();
-  doc.setFont("helvetica","bold");doc.setFontSize(21);doc.setTextColor(...AMBERINK);doc.text(ini,M+25,60.5,{align:"center"});
-  doc.setTextColor(255,255,255);doc.setFontSize(17);doc.text(px(name),M+64,43);
-  doc.setFont("helvetica","normal");doc.setFontSize(8.5);doc.setTextColor(...PALE);
-  let ly=57;const left=doc.splitTextToSize(px(String(co.address||"").replace(/\s*\n\s*/g,", ")),250).filter(Boolean).slice(0,2);
-  const contact=[co.phone,co.email].filter(Boolean).join("   |   ");if(contact)left.push(px(contact));
-  const ids=[co.gstin?"GSTIN: "+co.gstin:"",co.pan?"PAN: "+co.pan:""].filter(Boolean).join("     ");if(ids)left.push(px(ids));
-  left.forEach(t=>{doc.text(t,M+64,ly);ly+=11.5});
-  doc.setFont("helvetica","bold");doc.setFontSize(21);doc.setTextColor(255,255,255);doc.text(title,W-M,48,{align:"right"});
-  if(sub){doc.setFont("helvetica","normal");doc.setFontSize(8.5);doc.setTextColor(...PALE);doc.text(px(sub),W-M,63,{align:"right"})}
-  doc.setTextColor(...INK);return{doc,W,M,y:130}}
-function pdfLabel(doc,t,x,y,opt){doc.setFont("helvetica","bold");doc.setFontSize(7);doc.setTextColor(...MUTED);doc.text(t.toUpperCase(),x,y,Object.assign({charSpace:.6},opt||{}));doc.setFont("helvetica","normal");doc.setFontSize(9.5);doc.setTextColor(...INK)}
-function pdfRoom(p,h){if(p.y+h>p.doc.internal.pageSize.getHeight()-64){p.doc.addPage();p.y=48}}
+/* Page head: company block on the left, document title and key facts on the right, then a rule. */
+function pdfStart(title,sub,kv){const doc=new window.jspdf.jsPDF({unit:"pt",format:"a4"});const co=company();const W=doc.internal.pageSize.getWidth(),M=PM;const name=co.name||"Tech Source Logistics";
+  doc.setFont("helvetica","bold");doc.setFontSize(20);doc.setTextColor(...NAVY);doc.text(px(name).toUpperCase(),M,52);
+  doc.setFont("helvetica","normal");doc.setFontSize(9);doc.setTextColor(...MUTED);let ly=66;
+  doc.splitTextToSize(px(String(co.address||"").replace(/\s*\n\s*/g,", ")),300).filter(Boolean).slice(0,3).forEach(t=>{doc.text(t,M,ly);ly+=12});
+  const contact=[co.phone?"Mob: "+co.phone:"",co.email?"Email: "+co.email:""].filter(Boolean).join("   |   ");if(contact){doc.text(px(contact),M,ly);ly+=12}
+  let x=M;[["GSTIN",co.gstin],["PAN",co.pan]].filter(a=>a[1]).forEach(([k,v],n)=>{if(n){doc.setTextColor(...MUTED);doc.text("|",x,ly+1);x+=10}
+    doc.setFont("helvetica","bold");doc.setTextColor(...INK);doc.text(k+":",x,ly+1);x+=doc.getTextWidth(k+": ");doc.setFont("helvetica","normal");doc.text(px(v),x,ly+1);x+=doc.getTextWidth(px(v))+8});
+  if(co.gstin||co.pan)ly+=13;
+  doc.setFont("helvetica","bold");doc.setFontSize(20);doc.setTextColor(...NAVY);doc.text(title,W-M,52,{align:"right"});
+  let ry=66;if(sub){doc.setFontSize(8.5);doc.setTextColor(...ACCENT);doc.text(px(sub).toUpperCase(),W-M,ry,{align:"right"});ry+=16}
+  doc.setFontSize(9.5);(kv||[]).forEach(([k,v])=>{doc.setFont("helvetica","normal");doc.setTextColor(...MUTED);doc.text(px(k),W-M-100,ry,{align:"right"});doc.setFont("helvetica","bold");doc.setTextColor(...INK);doc.text(px(v||"-"),W-M,ry,{align:"right"});ry+=14});
+  const y=Math.max(ly,ry)+2;doc.setDrawColor(...NAVY);doc.setLineWidth(1.4);doc.line(M,y,W-M,y);doc.setTextColor(...INK);return{doc,W,M,y:y+12}}
+function pdfRoom(p,h){if(p.y+h>p.doc.internal.pageSize.getHeight()-46){p.doc.addPage();p.y=44}}
+function pdfSection(p,t){pdfRoom(p,60);const d=p.doc;d.setFont("helvetica","bold");d.setFontSize(9);d.setTextColor(...NAVY);d.text(t.toUpperCase(),p.M,p.y+9,{charSpace:.5});p.y+=15}
 /* A row of boxed facts: [label, value, colour]. */
-function pdfCells(p,cells){const{doc,M,W}=p;const w=(W-2*M)/cells.length,h=42;
-  cells.forEach(([l,v,col],i)=>{const x=M+i*w;doc.setFillColor(...SOFT);doc.rect(x,p.y,w,h,"F");doc.setFillColor(...(col||NAVY));doc.rect(x,p.y,i?0:0,h,"F");
-    pdfLabel(doc,l,x+10,p.y+15);doc.setFont("helvetica","bold");doc.setFontSize(11);doc.setTextColor(...(col||INK));doc.text(px(v||"-"),x+10,p.y+31);
-    if(i){doc.setDrawColor(...LINE);doc.setLineWidth(.6);doc.line(x,p.y+8,x,p.y+h-8)}});
-  doc.setDrawColor(...LINE);doc.setLineWidth(.6);doc.rect(M,p.y,W-2*M,h);doc.setTextColor(...INK);p.y+=h+14}
-/* A titled box. rows: strings, or {t,b,m} for bold / muted lines, or [key,value] pairs. Returns the height it needs. */
-function pdfBox(p,x,y,w,title,rows,minH,draw){const doc=p.doc;const out=[];
-  rows.forEach(r=>{if(Array.isArray(r)){const ls=doc.splitTextToSize(px(r[1]||"-"),w-110);ls.forEach((l,i)=>out.push({k:i?"":r[0],t:l}))}
-    else{const o=typeof r==="string"?{t:r}:r;doc.setFontSize(o.b?11:9.5);doc.setFont("helvetica",o.b?"bold":"normal");doc.splitTextToSize(px(o.t||""),w-24).filter(Boolean).forEach(l=>out.push({t:l,b:o.b,m:o.m}))}});
-  const h=Math.max(minH||0,30+out.reduce((a,o)=>a+(o.b?15:12.5),0)+8);if(!draw)return h;
-  doc.setFillColor(255,255,255);doc.setDrawColor(...LINE);doc.setLineWidth(.6);doc.roundedRect(x,y,w,draw,4,4,"FD");
-  doc.setFillColor(...NAVY);doc.rect(x+12,y+12,3,9,"F");pdfLabel(doc,title,x+20,y+19.5);let yy=y+38;
-  out.forEach(o=>{doc.setFont("helvetica",o.b?"bold":"normal");doc.setFontSize(o.b?11:9.5);
-    if(o.k!==undefined){doc.setTextColor(...MUTED);doc.text(px(o.k),x+12,yy);doc.setTextColor(...INK);doc.text(o.t,x+104,yy)}
-    else{doc.setTextColor(...(o.m?MUTED:INK));doc.text(o.t,x+12,yy)}yy+=o.b?15:12.5});
+function pdfCells(p,cells){const{doc,M,W}=p;const w=(W-2*M)/cells.length,h=42;doc.setFillColor(...TINT);doc.setDrawColor(...LINE);doc.setLineWidth(.6);doc.roundedRect(M,p.y,W-2*M,h,3,3,"FD");
+  cells.forEach(([l,v,col],i)=>{const x=M+i*w;doc.setFont("helvetica","bold");doc.setFontSize(7.5);doc.setTextColor(...ACCENT);doc.text(l.toUpperCase(),x+10,p.y+15,{charSpace:.4});
+    doc.setFontSize(11);doc.setTextColor(...(col||INK));doc.text(px(v||"-"),x+10,p.y+31);if(i)doc.line(x,p.y+8,x,p.y+h-8)});
+  doc.setTextColor(...INK);p.y+=h+12}
+/* A tinted, titled box. rows: strings, {t,b,m} for bold / muted lines, or [key,value] pairs (value right aligned). */
+function pdfBox(p,x,y,w,title,rows,minH,draw,bar){const doc=p.doc;const out=[];
+  rows.forEach(r=>{if(Array.isArray(r)){doc.setFont("helvetica","bold");doc.setFontSize(9.5);const ls=doc.splitTextToSize(px(r[1]||"-"),w-24-(r[0]?100:0));ls.forEach((l,i)=>out.push({k:i?"":r[0],t:l}))}
+    else{const o=typeof r==="string"?{t:r}:r;doc.setFontSize(o.b?10.5:9.5);doc.setFont("helvetica",o.b?"bold":"normal");doc.splitTextToSize(px(o.t||""),w-24).filter(Boolean).forEach(l=>out.push({t:l,b:o.b,m:o.m,h:o.h}))}});
+  const h=Math.max(minH||0,(title?27:14)+out.reduce((a,o)=>a+(o.b?14:13),0)+5);if(!draw)return h;
+  doc.setFillColor(...TINT);doc.setDrawColor(...LINE);doc.setLineWidth(.6);doc.roundedRect(x,y,w,draw,3,3,"FD");
+  if(bar){doc.setFillColor(...HILITE);doc.rect(x,y,3,draw,"F")}
+  let yy=y+17;if(title){doc.setFont("helvetica","bold");doc.setFontSize(8);doc.setTextColor(...ACCENT);doc.text(title.toUpperCase(),x+12,yy,{charSpace:.4});yy+=15}else yy+=2;
+  out.forEach(o=>{if(o.k!==undefined){doc.setFont("helvetica","normal");doc.setFontSize(9.5);doc.setTextColor(...MUTED);doc.text(px(o.k),x+12,yy);doc.setFont("helvetica","bold");doc.setTextColor(...INK);doc.text(o.t,x+w-12,yy,{align:"right"})}
+    else{doc.setFont("helvetica",o.b?"bold":"normal");doc.setFontSize(o.h?8:o.b?10.5:9.5);doc.setTextColor(...(o.h?MUTED:o.m?MUTED:INK));doc.text(o.h?o.t.toUpperCase():o.t,x+12,yy)}yy+=o.b?14:13});
   doc.setTextColor(...INK);return h}
 function pdfPair(p,a,b,gap,wa){const{M,W}=p;const full=W-2*M;const w1=b?(wa||(full-gap)/2):full,w2=full-w1-gap;
-  const h=Math.max(pdfBox(p,0,0,w1,a[0],a[1],a[2]),b?pdfBox(p,0,0,w2,b[0],b[1],b[2]):0);pdfRoom(p,h+10);
-  pdfBox(p,M,p.y,w1,a[0],a[1],a[2],h);if(b)pdfBox(p,M+w1+gap,p.y,w2,b[0],b[1],b[2],h);p.y+=h+14}
-function pdfFooter(doc,thanks){const n=doc.getNumberOfPages(),W=doc.internal.pageSize.getWidth(),H=doc.internal.pageSize.getHeight();const co=company();
-  for(let i=1;i<=n;i++){doc.setPage(i);doc.setDrawColor(...LINE);doc.setLineWidth(.6);doc.line(PM,H-46,W-PM,H-46);
-    if(thanks){doc.setFont("helvetica","bold");doc.setFontSize(9);doc.setTextColor(...NAVY);doc.text("Thank you for your business",W/2,H-31,{align:"center"})}
-    doc.setFont("helvetica","normal");doc.setFontSize(7.5);doc.setTextColor(...MUTED);
-    doc.text(px(co.name||"Tech Source Logistics")+"  |  Computer generated document",PM,H-18);doc.text("Page "+i+" of "+n,W-PM,H-18,{align:"right"});
-    doc.setFillColor(...NAVY);doc.rect(0,H-6,W,6,"F")}}
-const TBL={theme:"grid",styles:{font:"helvetica",fontSize:9.5,textColor:INK,cellPadding:{top:7,bottom:7,left:8,right:8},lineColor:LINE,lineWidth:.6,valign:"middle"},headStyles:{fillColor:NAVY,textColor:255,fontSize:8,fontStyle:"bold",lineColor:NAVY},alternateRowStyles:{fillColor:[249,250,252]},footStyles:{fillColor:SOFT,textColor:INK,fontStyle:"bold",lineColor:LINE}};
-const STATUS_COL={"Paid":GREEN,"Partly paid":WARN,"Cancelled":RED,"Draft":MUTED};
-function invoicePdfDoc(i){const co=company();const c=invCalc(i);const cust=state.data.customers.find(x=>sameCo(x.company,i.customer))||{};
-  const p=pdfStart("TAX INVOICE","Original for recipient");const{doc,W,M}=p;const overdue=invOpen(i)&&i.due&&i.due<today();
-  pdfCells(p,[["Invoice no.",i.no],["Invoice date",fdateLong(i.date)],["Due date",fdateLong(i.due)],["Status",overdue?"Overdue":i.status,overdue?RED:STATUS_COL[i.status]||NAVY]]);
+  const h=Math.max(pdfBox(p,0,0,w1,a[0],a[1]),b?pdfBox(p,0,0,w2,b[0],b[1]):0);pdfRoom(p,h+10);
+  pdfBox(p,M,p.y,w1,a[0],a[1],0,h);if(b)pdfBox(p,M+w1+gap,p.y,w2,b[0],b[1],0,h);p.y+=h+12}
+function pdfPara(p,label,text,w){if(!text)return;const d=p.doc;d.setFontSize(9);d.setFont("helvetica","bold");const lw=d.getTextWidth(label+" ");d.setFont("helvetica","normal");
+  const t=px(String(text).replace(/\s*\n\s*/g," "));const first=d.splitTextToSize(t,w-lw)[0]||"";const rest=t.slice(first.length).trim();const more=rest?d.splitTextToSize(rest,w):[];
+  d.setFont("helvetica","bold");d.setTextColor(...INK);d.text(label,p.M,p.y);d.setFont("helvetica","normal");d.setTextColor(...MUTED);d.text(first,p.M+lw,p.y);p.y+=12;more.forEach(l=>{d.text(l,p.M,p.y);p.y+=12});p.y+=5;d.setTextColor(...INK)}
+function pdfFooter(doc){const n=doc.getNumberOfPages(),W=doc.internal.pageSize.getWidth(),H=doc.internal.pageSize.getHeight();const co=company();
+  for(let i=1;i<=n;i++){doc.setPage(i);doc.setDrawColor(...LINE);doc.setLineWidth(.6);doc.line(PM,H-34,W-PM,H-34);doc.setFont("helvetica","normal");doc.setFontSize(7.5);doc.setTextColor(...MUTED);
+    doc.text(px(co.name||"Tech Source Logistics")+"  |  This is a computer generated document",PM,H-22);doc.text("Page "+i+" of "+n,W-PM,H-22,{align:"right"})}}
+const TBL={theme:"plain",styles:{font:"helvetica",fontSize:9.5,textColor:INK,cellPadding:{top:5.5,bottom:5.5,left:8,right:8},lineColor:LINE,lineWidth:{bottom:.6},valign:"middle"},headStyles:{fillColor:NAVY,textColor:255,fontSize:9,fontStyle:"bold"},footStyles:{fillColor:TINT,textColor:INK,fontStyle:"bold",lineWidth:{bottom:1,top:.6},lineColor:NAVY}};
+function pdfBadge(doc,cell,text,fg,bg){doc.setFont("helvetica","bold");doc.setFontSize(7.5);const w=doc.getTextWidth(text)+14,h=14;const x=cell.x+cell.width-8-w,y=cell.y+(cell.height-h)/2;doc.setFillColor(...bg);doc.roundedRect(x,y,w,h,3,3,"F");doc.setTextColor(...fg);doc.text(text,x+7,y+10)}
+function invoicePdfDoc(i){const co=company();const c=invCalc(i);const cust=state.data.customers.find(x=>sameCo(x.company,i.customer))||{};const igst=i.gstType==="IGST";const pays=paymentsOf(i);
+  const p=pdfStart("TAX INVOICE","Original for recipient",[["Invoice No.:",i.no],["Invoice Date:",fdateLong(i.date)],["Due Date:",fdateLong(i.due)]]);const{doc,W,M}=p;const full=W-2*M;
   const g=i.gstin||cust.gstin;
-  const billTo=[{t:i.customer||"-",b:1}].concat(cust.address||cust.city?[{t:String(cust.address||cust.city).replace(/\s*\n\s*/g,", "),m:1}]:[],g?["GSTIN: "+g]:[],cust.contact||cust.phone?[{t:[cust.contact,cust.phone].filter(Boolean).join("  |  "),m:1}]:[]);
-  const det=[["LR / Docket nos.",i.lrs||"-"],["Payment terms",cust.terms||"-"],["Service","Goods transport (SAC 9965)"],["GST",c.rate?c.rate+"% "+(i.gstType==="IGST"?"IGST":"CGST + SGST"):"Nil / reverse charge"]];
-  pdfPair(p,["Bill to",billTo],["Shipment details",det],12);
-  const body=itemsOf(i).map((x,n)=>[String(n+1),px(x.desc||"Freight / transportation charges"),px(x.lr||"-"),String(x.qty==null||x.qty===""?1:x.qty),pm(x.rate),pm(itemAmt(x))]);
-  if(num(i.other))body.push([String(body.length+1),"Other charges","-","1",pm(i.other),pm(i.other)]);
-  doc.autoTable(Object.assign({},TBL,{startY:p.y,margin:{left:M,right:M,bottom:70},head:[["#","Description of service","LR no.","Qty","Rate (Rs.)","Amount (Rs.)"]],body,columnStyles:{0:{cellWidth:28,halign:"center"},2:{cellWidth:86},3:{halign:"right",cellWidth:40},4:{halign:"right",cellWidth:82},5:{halign:"right",cellWidth:92,fontStyle:"bold"}},didParseCell:d=>{if(d.section==="head"){if(d.column.index>=3)d.cell.styles.halign="right";if(d.column.index===0)d.cell.styles.halign="center"}}}));
-  p.y=doc.lastAutoTable.finalY+14;
-  const sum=[["Taxable value",pm(c.taxable)]];
-  if(c.rate){if(i.gstType==="IGST")sum.push(["IGST @ "+c.rate+"%",pm(c.gst)]);else sum.push(["CGST @ "+c.rate/2+"%",pm(c.gst/2)],["SGST @ "+c.rate/2+"%",pm(c.gst/2)])}else sum.push(["GST","Nil"]);
-  sum.push(["Grand total","Rs. "+pm(c.total)]);if(c.received)sum.push(["Amount received","- "+pm(c.received)]);sum.push(["Balance due","Rs. "+pm(c.balance)]);
-  const tw=232,lw=W-2*M-tw-14;const pays=paymentsOf(i);
-  const leftRows=[{t:"Rupees "+words(c.total)+" Only",b:0}];
-  const hWords=pdfBox(p,0,0,lw,"Amount in words",leftRows);
-  const payRows=pays.map(x=>[fdateLong(x.date)||"-",[x.mode,x.ref].filter(Boolean).join(" / ")+(x.mode||x.ref?":  ":"")+"Rs. "+pm(x.amount)]);
-  const hPays=pays.length?pdfBox(p,0,0,lw,"Payments received",payRows):0;
-  pdfRoom(p,Math.max(sum.length*27,hWords+(hPays?hPays+10:0))+10);const top=p.y;
-  doc.autoTable(Object.assign({},TBL,{startY:top,margin:{left:W-M-tw,right:M,bottom:70},tableWidth:tw,alternateRowStyles:{},body:sum,columnStyles:{0:{textColor:MUTED},1:{halign:"right"}},didParseCell:d=>{const t=d.row.raw[0];
-    if(t==="Grand total"){d.cell.styles.fillColor=NAVY;d.cell.styles.textColor=255;d.cell.styles.fontStyle="bold";d.cell.styles.fontSize=11;d.cell.styles.lineColor=NAVY}
-    if(t==="Balance due"){d.cell.styles.fillColor=c.balance?AMBERSOFT:[227,244,236];d.cell.styles.textColor=c.balance?AMBERINK:GREEN;d.cell.styles.fontStyle="bold";d.cell.styles.fontSize=10.5}}}));
-  const tEnd=doc.lastAutoTable.finalY;let ly=top;
-  if(doc.getCurrentPageInfo().pageNumber===doc.getNumberOfPages()){pdfBox(p,M,ly,lw,"Amount in words",leftRows,0,hWords);ly+=hWords+10;if(hPays){pdfBox(p,M,ly,lw,"Payments received",payRows,0,hPays);ly+=hPays+10}}
-  p.y=Math.max(tEnd+14,ly+4);
-  const bank=co.bank?String(co.bank).split(/\n/).map(t=>({t})):[{t:"Add bank details in Company details.",m:1}];
-  const sw=200;const hb=Math.max(pdfBox(p,0,0,W-2*M-sw-12,"Bank details for payment",bank),96);pdfRoom(p,hb+10);
-  pdfBox(p,M,p.y,W-2*M-sw-12,"Bank details for payment",bank,0,hb);
-  const sx=W-M-sw;doc.setDrawColor(...LINE);doc.setLineWidth(.6);doc.setFillColor(255,255,255);doc.roundedRect(sx,p.y,sw,hb,4,4,"FD");
-  doc.setFont("helvetica","normal");doc.setFontSize(8.5);doc.setTextColor(...MUTED);doc.text("For",sx+sw/2,p.y+18,{align:"center"});
-  doc.setFont("helvetica","bold");doc.setFontSize(9.5);doc.setTextColor(...INK);doc.text(doc.splitTextToSize(px(co.name||"Tech Source Logistics"),sw-20),sx+sw/2,p.y+31,{align:"center"});
-  doc.setDrawColor(...MUTED);doc.line(sx+28,p.y+hb-24,sx+sw-28,p.y+hb-24);doc.setFont("helvetica","normal");doc.setFontSize(8);doc.setTextColor(...MUTED);doc.text("Authorised signatory",sx+sw/2,p.y+hb-12,{align:"center"});
-  p.y+=hb+14;
-  const notes=[];if(!c.rate)notes.push("GST payable by the recipient under reverse charge, where applicable.");
-  String(co.terms||"").split(/\n/).filter(Boolean).forEach(t=>notes.push(t));String(i.notes||"").split(/\n/).filter(Boolean).forEach(t=>notes.push(t));
-  if(notes.length)pdfPair(p,["Terms and notes",notes.map((t,n)=>({t:(n+1)+".  "+t,m:1}))],null,0);
-  pdfFooter(doc,true);return doc}
+  const billTo=[{t:String(i.customer||"-").toUpperCase(),b:1}].concat(cust.contact?["Contact: "+cust.contact+(cust.phone?"  |  "+cust.phone:"")]:cust.phone?["Phone: "+cust.phone]:[],cust.address||cust.city?[{t:String(cust.address||cust.city).replace(/\s*\n\s*/g,", "),m:1}]:[],g?[{t:"GSTIN: "+g,b:1}]:[]);
+  const det=[["LR / Docket No.:",i.lrs||"-"],["Supply Type:",c.rate?(igst?"Inter-State":"Intra-State"):"Exempt / RCM"],["GST:",c.rate?c.rate+"% "+(igst?"IGST":"CGST + SGST"):"Nil"],["Reverse Charge:",c.rate?"No":"Yes"],["Payment Terms:",cust.terms||"-"]];
+  pdfPair(p,["Bill to / Ship to (customer details)",billTo],["Tax & supply details",det],10,Math.round(full*.56));
+  pdfSection(p,"Service & GST breakdown");
+  const tax=a=>Math.round(a*c.rate)/100;const gcols=c.rate?(igst?["IGST ("+c.rate+"%)"]:["CGST ("+c.rate/2+"%)","SGST ("+c.rate/2+"%)"]):["GST"];
+  const gv=a=>c.rate?(igst?[pm(tax(a))]:[pm(tax(a)/2),pm(tax(a)/2)]):["Nil"];
+  const rows=itemsOf(i).map(x=>({d:x.desc||"Freight / transportation charges",s:"("+(x.lr?"LR: "+x.lr+", ":"")+"Qty: "+(x.qty==null||x.qty===""?1:x.qty)+" x Rs. "+pm(x.rate)+")",a:itemAmt(x)}));
+  if(num(i.other))rows.push({d:"Other charges",s:"",a:num(i.other)});
+  const body=rows.map((r,n)=>[String(n+1),px(r.d)+(r.s?"\n"+px(r.s):""),"9965",pm(r.a)].concat(gv(r.a),[pm(r.a+tax(r.a))]));const last=4+gcols.length;
+  const cs={0:{cellWidth:30,halign:"center"},2:{cellWidth:40,halign:"center"},3:{halign:"right",cellWidth:80}};gcols.forEach((_,n)=>cs[4+n]={halign:"right",cellWidth:gcols.length>1?60:78});cs[last]={halign:"right",cellWidth:84,fontStyle:"bold"};
+  doc.autoTable(Object.assign({},TBL,{startY:p.y,margin:{left:M,right:M,bottom:60},head:[["Sr.","Description of Service","SAC","Taxable Value"].concat(gcols,["Total (Rs.)"])],body,
+    foot:[[{content:"Total Invoice Value",colSpan:3},pm(c.taxable)].concat(c.rate?(igst?[pm(c.gst)]:[pm(c.gst/2),pm(c.gst/2)]):["Nil"],[pm(c.total)])],showFoot:"lastPage",columnStyles:cs,
+    didParseCell:d=>{if(d.section!=="body"&&d.column.index>=3)d.cell.styles.halign="right";if(d.section==="head"&&(d.column.index===0||d.column.index===2))d.cell.styles.halign="center"},
+    willDrawCell:d=>{if(d.section==="body"&&d.column.index===1){d.cell._l=d.cell.text.slice();d.cell.text=[]}},
+    didDrawCell:d=>{if(d.section!=="body"||d.column.index!==1||!d.cell._l)return;const ls=d.cell._l;let sub=ls.findIndex(t=>/^\((LR|Qty):/.test(t));if(sub<0)sub=ls.length;let yy=d.cell.y+(d.cell.height-ls.length*11.5)/2+9;
+      ls.forEach((t,n)=>{doc.setFont("helvetica",n<sub?"bold":"normal");doc.setFontSize(n<sub?9.5:8.5);doc.setTextColor(...(n<sub?INK:MUTED));doc.text(t,d.cell.x+8,yy);yy+=11.5})}}));
+  p.y=doc.lastAutoTable.finalY+12;
+  const tw=252,lw=full-tw-10;
+  const sum=[["Taxable Value",pm(c.taxable)]];if(c.rate){if(igst)sum.push(["Add: IGST @ "+c.rate+"%",pm(c.gst)]);else sum.push(["Add: CGST @ "+c.rate/2+"%",pm(c.gst/2)],["Add: SGST @ "+c.rate/2+"%",pm(c.gst/2)])}else sum.push(["GST (reverse charge / exempt)","Nil"]);
+  sum.push(["Gross Invoice Total","Rs. "+pm(c.total)]);if(c.received)sum.push(["Less: Paid ("+pays.length+(pays.length===1?" payment)":" payments)"),"- "+pm(c.received)]);sum.push(["Balance Payable","Rs. "+pm(c.balance)]);
+  const wordRows=[{t:"Invoice value (in words)",h:1,b:1},{t:"Rupees "+words(c.total)+" Only",b:1}].concat(c.received&&c.balance?[{t:"Balance payable (in words)",h:1,b:1},{t:"Rupees "+words(c.balance)+" Only",b:1}]:[]);
+  const bankRows=co.bank?String(co.bank).split(/\n/).filter(Boolean).map(t=>{const m=t.match(/^\s*([^:]{2,26}):\s*(.+)$/);return m?[m[1].trim()+":",m[2].trim()]:t}):[{t:"Add bank details in Company details.",m:1}];
+  const hW=pdfBox(p,0,0,lw,"",wordRows),hB=pdfBox(p,0,0,lw,"Bank details for payment",bankRows);
+  pdfRoom(p,Math.max(sum.length*25,hW+hB+8)+8);const top=p.y;
+  doc.autoTable(Object.assign({},TBL,{startY:top,margin:{left:W-M-tw,right:M,bottom:60},tableWidth:tw,body:sum,styles:Object.assign({},TBL.styles,{lineWidth:{bottom:.6,left:.6,right:.6,top:.6}}),columnStyles:{1:{halign:"right",fontStyle:"bold",cellWidth:104}},didParseCell:d=>{const t=d.row.raw[0];const s=d.cell.styles;
+    if(t==="Gross Invoice Total"){s.fillColor=TINT;s.fontStyle="bold"}
+    if(/^Less:/.test(t))s.textColor=GREEN;
+    if(t==="Balance Payable"){s.fillColor=NAVY;s.textColor=255;s.fontStyle="bold";s.fontSize=10.5;s.lineColor=NAVY}}}));
+  const tEnd=doc.lastAutoTable.finalY;pdfBox(p,M,top,lw,"",wordRows,0,hW,true);pdfBox(p,M,top+hW+8,lw,"Bank details for payment",bankRows,0,hB);
+  p.y=Math.max(tEnd,top+hW+8+hB)+14;
+  if(pays.length){pdfSection(p,"Payments received");
+    doc.autoTable(Object.assign({},TBL,{startY:p.y,margin:{left:M,right:M,bottom:60},head:[["Sr.","Date","Mode","Reference (UTR / Cheque)","Amount (Rs.)","Status"]],body:pays.map((x,n)=>[String(n+1),fdateLong(x.date)||"-",px(x.mode||"-"),px(x.ref||"-"),pm(x.amount),""]),
+      foot:[[{content:"Total received: Rs. "+pm(c.received),colSpan:4},pm(c.received),""]],showFoot:"lastPage",columnStyles:{0:{cellWidth:30,halign:"center"},4:{halign:"right",fontStyle:"bold",cellWidth:96},5:{cellWidth:86}},
+      didParseCell:d=>{if(d.column.index===4)d.cell.styles.halign="right";if(d.section==="head"&&d.column.index===5)d.cell.styles.halign="right"},
+      didDrawCell:d=>{if(d.column.index!==5)return;if(d.section==="body")pdfBadge(doc,d.cell,"RECEIVED",GREEN,GREENSOFT);else if(d.section==="foot")pdfBadge(doc,d.cell,c.balance?"BAL: "+pm(c.balance):"PAID IN FULL",c.balance?WARN:GREEN,c.balance?WARNSOFT:GREENSOFT)}}));
+    p.y=doc.lastAutoTable.finalY+14}
+  const sw=170,pw=full-sw-24;doc.setFontSize(9);const need=30+[co.terms,i.notes].filter(Boolean).reduce((a,t)=>a+doc.splitTextToSize(px(t),pw).length*12+8,0)+30;pdfRoom(p,Math.max(need,84));
+  const sy=p.y;doc.setDrawColor(...LINE);doc.setLineWidth(.6);doc.line(M,sy-6,W-M,sy-6);p.y=sy+8;
+  pdfPara(p,"Payment Terms:",co.terms,pw);pdfPara(p,"Notes:",i.notes,pw);if(!c.rate)pdfPara(p,"GST:","Payable by the recipient under reverse charge, where applicable.",pw);
+  pdfPara(p,"Declaration:","Certified that the particulars given above are true and correct.",pw);
+  doc.setFont("helvetica","bold");doc.setFontSize(9.5);doc.setTextColor(...NAVY);doc.text("For "+px(co.name||"Tech Source Logistics").toUpperCase(),W-M,sy+10,{align:"right",maxWidth:sw+20});
+  doc.setDrawColor(...INK);doc.setLineWidth(.8);doc.line(W-M-sw,sy+56,W-M,sy+56);doc.setTextColor(...MUTED);doc.setFontSize(9);doc.text("Authorised Signatory",W-M-sw/2,sy+69,{align:"center"});
+  p.y=Math.max(p.y,sy+76);pdfFooter(doc);return doc}
 function ledgerRows(c){const rows=[];
   state.data.invoices.filter(i=>liveInv(i)&&sameCo(i.customer,c.company)).forEach(i=>{rows.push({date:i.date||"",text:"Invoice "+i.no+(i.lrs?" (LR "+i.lrs+")":""),debit:invCalc(i).total,credit:0});paymentsOf(i).forEach(x=>rows.push({date:x.date||i.date||"",text:"Payment for "+i.no+(x.mode?" by "+x.mode:"")+(x.ref?" ("+x.ref+")":""),debit:0,credit:num(x.amount)}))});
   return rows.sort((a,b)=>a.date.localeCompare(b.date)||(b.debit-a.debit))}
-function statementPdfDoc(c){const p=pdfStart("STATEMENT","Account statement as on "+fdateLong(today()));const{doc,M}=p;
-  let bal=0,bil=0,rec=0;const body=ledgerRows(c).map(r=>{bal+=r.debit-r.credit;bil+=r.debit;rec+=r.credit;return[fdateLong(r.date),px(r.text),r.debit?pm(r.debit):"",r.credit?pm(r.credit):"",pm(bal)]});
-  pdfCells(p,[["Total billed","Rs. "+pm(bil)],["Total received","Rs. "+pm(rec),GREEN],["Balance due","Rs. "+pm(bal),bal>0?RED:GREEN]]);
-  pdfPair(p,["Customer",[{t:c.company||"-",b:1}].concat(c.address||c.city?[{t:String(c.address||c.city).replace(/\s*\n\s*/g,", "),m:1}]:[],c.gstin?["GSTIN: "+c.gstin]:[],c.contact||c.phone?[{t:[c.contact,c.phone].filter(Boolean).join("  |  "),m:1}]:[])],["Account details",[["Payment terms",c.terms||"-"],["Entries",String(body.length)],["Statement date",fdateLong(today())]]],12);
+function statementPdfDoc(c){let bal=0,bil=0,rec=0;const led=ledgerRows(c);const body=led.map(r=>{bal+=r.debit-r.credit;bil+=r.debit;rec+=r.credit;return[fdateLong(r.date),px(r.text),r.debit?pm(r.debit):"",r.credit?pm(r.credit):"",pm(bal)]});
+  const p=pdfStart("ACCOUNT STATEMENT","Customer ledger",[["Statement Date:",fdateLong(today())],["Entries:",String(led.length)]]);const{doc,M}=p;
+  pdfPair(p,["Customer details",[{t:String(c.company||"-").toUpperCase(),b:1}].concat(c.contact?["Contact: "+c.contact+(c.phone?"  |  "+c.phone:"")]:[],c.address||c.city?[{t:String(c.address||c.city).replace(/\s*\n\s*/g,", "),m:1}]:[],c.gstin?[{t:"GSTIN: "+c.gstin,b:1}]:[])],["Account summary",[["Total Billed:","Rs. "+pm(bil)],["Total Received:","Rs. "+pm(rec)],["Balance Due:","Rs. "+pm(bal)],["Payment Terms:",c.terms||"-"]]],10,Math.round((p.W-2*M)*.56));
+  pdfSection(p,"Transactions");
   if(!body.length)body.push(["","No transactions.","","",""]);
-  doc.autoTable(Object.assign({},TBL,{startY:p.y,margin:{left:M,right:M,bottom:70},head:[["Date","Particulars","Billed (Rs.)","Received (Rs.)","Balance (Rs.)"]],body,foot:[["","Total",pm(bil),pm(rec),"Rs. "+pm(bal)]],showFoot:"lastPage",columnStyles:{0:{cellWidth:74},2:{halign:"right",cellWidth:84},3:{halign:"right",cellWidth:84},4:{halign:"right",cellWidth:94,fontStyle:"bold"}},didParseCell:d=>{if(d.section!=="body"&&d.column.index>=2)d.cell.styles.halign="right"}}));
+  doc.autoTable(Object.assign({},TBL,{startY:p.y,margin:{left:M,right:M,bottom:60},head:[["Date","Particulars","Billed (Rs.)","Received (Rs.)","Balance (Rs.)"]],body,foot:[["","Total",pm(bil),pm(rec),"Rs. "+pm(bal)]],showFoot:"lastPage",columnStyles:{0:{cellWidth:74},2:{halign:"right",cellWidth:84},3:{halign:"right",cellWidth:84,textColor:GREEN},4:{halign:"right",cellWidth:94,fontStyle:"bold"}},didParseCell:d=>{if(d.section!=="body"&&d.column.index>=2)d.cell.styles.halign="right"}}));
   pdfFooter(doc);return doc}
-function agingPdfDoc(){const p=pdfStart("OUTSTANDING","Receivables ageing as on "+fdateLong(today()));const{doc,M}=p;const ag=agingRows();const s=k=>ag.reduce((a,r)=>a+r[k],0);const v=n=>n?pm(n):"-";
-  pdfCells(p,[["Customers with dues",String(ag.length)],["Not yet due","Rs. "+pm(s("cur"))],["Overdue","Rs. "+pm(s("a")+s("b")+s("c")),s("a")+s("b")+s("c")?RED:GREEN],["Total outstanding","Rs. "+pm(s("total"))]]);
-  doc.autoTable(Object.assign({},TBL,{startY:p.y,margin:{left:M,right:M,bottom:70},head:[["Customer","Not due","1-30 days","31-60 days","Over 60 days","Total (Rs.)"]],body:ag.length?ag.map(r=>[px(r.name),v(r.cur),v(r.a),v(r.b),v(r.c),pm(r.total)]):[["Nothing outstanding.","","","","",""]],foot:[["Total",v(s("cur")),v(s("a")),v(s("b")),v(s("c")),pm(s("total"))]],showFoot:"lastPage",columnStyles:{5:{fontStyle:"bold"}},didParseCell:d=>{if(d.column.index>=1)d.cell.styles.halign="right"}}));
+function agingPdfDoc(){const ag=agingRows();const s=k=>ag.reduce((a,r)=>a+r[k],0);const v=n=>n?pm(n):"-";
+  const p=pdfStart("OUTSTANDING REPORT","Receivables ageing",[["Report Date:",fdateLong(today())],["Customers:",String(ag.length)]]);const{doc,M}=p;
+  pdfCells(p,[["Not yet due","Rs. "+pm(s("cur"))],["Overdue","Rs. "+pm(s("a")+s("b")+s("c")),s("a")+s("b")+s("c")?RED:GREEN],["Total outstanding","Rs. "+pm(s("total")),NAVY]]);
+  pdfSection(p,"Outstanding by customer");
+  doc.autoTable(Object.assign({},TBL,{startY:p.y,margin:{left:M,right:M,bottom:60},head:[["Customer","Not due","1-30 days","31-60 days","Over 60 days","Total (Rs.)"]],body:ag.length?ag.map(r=>[px(r.name),v(r.cur),v(r.a),v(r.b),v(r.c),pm(r.total)]):[["Nothing outstanding.","","","","",""]],foot:[["Total",v(s("cur")),v(s("a")),v(s("b")),v(s("c")),pm(s("total"))]],showFoot:"lastPage",columnStyles:{5:{fontStyle:"bold"}},didParseCell:d=>{if(d.column.index>=1)d.cell.styles.halign="right"}}));
   pdfFooter(doc);return doc}
 async function makePdf(build,name,btn){const old=btn?btn.textContent:"";if(btn){btn.disabled=true;btn.textContent="Preparing PDF…"}
   try{await loadPdfLib();const doc=build();if(window.__pdfTest)window.__pdfTest={name,bytes:doc.output("arraybuffer").byteLength,pages:doc.getNumberOfPages()};doc.save(name);toast("PDF downloaded")}
