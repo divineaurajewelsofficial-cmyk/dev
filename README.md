@@ -1,77 +1,63 @@
 # Tech Source CRM
 
-Tech Source Logistics ke liye CRM: deals pipeline, follow-ups, customers, shipments aur billing (GST invoice, payment tracking).
+CRM for Tech Source Logistics: deals pipeline, follow-ups, customers, shipments and billing (GST invoices, payment tracking).
 
-Ye ek simple web app hai. Koi build step nahi hai: `index.html`, `styles.css`, `app.js`. Login aur database ke liye [Supabase](https://supabase.com) use hota hai, aur hosting kisi bhi static host (Vercel, Netlify, Cloudflare Pages) par ho sakti hai.
+Live site: https://divineaurajewelsofficial-cmyk.github.io/dev/
 
-## Kya-kya hai
+A plain web app with no build step (`index.html`, `styles.css`, `app.js`). Login and data use [Supabase](https://supabase.com). Hosting is GitHub Pages from the `main` branch, so every push to `main` updates the live site within about a minute.
 
-| Hissa | Kaam |
+## What it does
+
+| Area | Purpose |
 |---|---|
-| Dashboard | Follow-ups due, open deals, active/delayed shipments, billing pending, outstanding payment |
-| Deals | Pipeline board (drag karke stage badlein) aur list view |
-| Follow-ups | Aaj ke aur aane wale follow-ups |
-| Customers | Contact, GSTIN, payment terms, total billed aur outstanding |
-| Detail page | Deal ya customer kholne par: stage bar, tags, calls / tasks / meetings ki timeline, notes, us company ke shipments aur invoices |
-| Shipments | LR no., vehicle, driver, ETA, status. "Invoice banao" se seedha bill |
-| Billing | Invoice no. auto, GST (0/5/12/18%, CGST+SGST ya IGST), payment received, Print / PDF |
-| Team | Owner naye staff ko approve/block karta hai (sirf owner ko dikhta hai) |
+| Dashboard | Follow-ups due, open deals, active and delayed shipments, shipments to bill, outstanding payments |
+| Deals | Pipeline board (drag a card to change stage) and list view |
+| Detail page | Opens from a deal or customer: stage bar, tags, timeline of calls, tasks and meetings, notes, related shipments and invoices |
+| Follow-ups | Follow-ups due and upcoming, plus open tasks and meetings |
+| Customers | Contact, GSTIN, payment terms, total billed and outstanding |
+| Shipments | LR no., vehicle, driver, ETA, status. "Create invoice" bills a shipment directly |
+| Billing | Automatic invoice numbers, GST (0/5/12/18%, CGST+SGST or IGST), payments received, Print / PDF |
+| Team | The owner approves or blocks staff (owner only) |
 
-## Demo mode
+## Accounts and access
 
-`config.js` khaali ho to app demo mode mein chalta hai: example data ke saath, aur sab kuch sirf usi browser mein save hota hai. Dekhne ke liye:
-
-```bash
-python3 -m http.server 8000
-# phir browser mein http://localhost:8000
-```
-
-## Setup (ek baar)
-
-### Step 1: Supabase project
-1. https://supabase.com par free account banayein aur **New project** banayein (region: Mumbai).
-2. Left menu mein **SQL Editor** kholein, `supabase/schema.sql` ka poora text paste karein aur **Run** dabayein.
-
-### Step 2: config.js
-Supabase mein **Project Settings > API** (ya **API Keys**) se do cheezein copy karke `config.js` mein daalein:
-- **Project URL** → `supabaseUrl`
-- **anon / publishable key** → `supabaseAnonKey`
-
-`service_role` / secret key yahan kabhi na daalein.
-
-### Step 3: Hosting
-Vercel (ya Netlify) par is GitHub repo ko **Import** karein. Framework "Other", build command khaali, output directory `.` (root).
-
-Deploy ke baad Supabase mein **Authentication > URL Configuration > Site URL** mein apni site ka address daal dein.
-
-### Step 4: Pehla login
-1. Site kholein aur **Create account** se apna account banayein. **Sabse pehla account apne aap Owner ban jaata hai.**
-2. Staff apna account khud **Create account** se banata hai. Phir Owner **Team** page par **Approve** dabata hai. Approve hone tak staff ko koi data nahi dikhta.
-3. **Company details** mein GSTIN, address aur bank details bharein. Ye har invoice par chhapte hain.
-
-## Kaun kya kar sakta hai
+- The first account created becomes the **Owner**.
+- Staff create their own account with **Create account** on the login page. The owner then presses **Approve** on the Team page. Until then staff see no data.
 
 | | Owner | Staff |
 |---|---|---|
-| Deals, customers, shipments dekhna / badalna | Haan | Haan |
-| Invoice banana aur payment daalna | Haan | Haan |
-| Invoice delete karna | Haan | Nahi |
-| Company details badalna | Haan | Nahi |
-| Team approve / block karna | Haan | Nahi |
+| View and edit deals, customers, shipments | Yes | Yes |
+| Create invoices and record payments | Yes | Yes |
+| Delete invoices | Yes | No |
+| Edit company details | Yes | No |
+| Approve or block team members | Yes | No |
 
-Ye rules database ke andar (Row Level Security) lage hain, sirf screen par chhupaye nahi gaye.
+These rules are enforced in the database (Row Level Security in `supabase/schema.sql`), not only hidden on screen.
 
-## Dhyan rakhein
-- GST rate aur invoice format apne CA se confirm kar lein. Transport (GTA) par GST aapke registration aur RCM/forward charge ke chunav par depend karta hai.
-- Supabase ke free plan par kuch din tak koi use na ho to project pause ho sakta hai. Roz use hone par dikkat nahi aati.
+## Setup from scratch
+
+1. Create a Supabase project and run `supabase/schema.sql` in the SQL Editor (safe to run again).
+2. Put the Project URL and the publishable key in `config.js`. Never put a secret / service_role key there.
+3. Host the folder on any static host. In Supabase, set Authentication > URL Configuration > Site URL to the site's address.
+
+With `config.js` left empty the app runs in demo mode: example data, saved only in that browser.
+
+```bash
+python3 -m http.server 8000   # then open http://localhost:8000
+```
+
+## Notes
+
+- Confirm GST rates and the invoice format with your accountant. GST on goods transport depends on registration and on reverse or forward charge.
+- A Supabase free project can pause after a period with no use.
 
 ## Files
 
 ```
-index.html          page ka dhaancha
+index.html          page shell
 styles.css          design
-app.js              poora app (UI + data layer)
-config.js           Supabase URL aur key
+app.js              the whole app (UI and data layer)
+config.js           Supabase URL and publishable key
 vendor/supabase.js  Supabase client library (v2.120.0)
-supabase/schema.sql database tables aur access rules
+supabase/schema.sql database tables and access rules
 ```
