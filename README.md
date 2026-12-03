@@ -12,6 +12,7 @@ Ye ek simple web app hai. Koi build step nahi hai: `index.html`, `styles.css`, `
 | Deals | Pipeline board (drag karke stage badlein) aur list view |
 | Follow-ups | Aaj ke aur aane wale follow-ups |
 | Customers | Contact, GSTIN, payment terms, total billed aur outstanding |
+| Detail page | Deal ya customer kholne par: stage bar, tags, calls / tasks / meetings ki timeline, notes, us company ke shipments aur invoices |
 | Shipments | LR no., vehicle, driver, ETA, status. "Invoice banao" se seedha bill |
 | Billing | Invoice no. auto, GST (0/5/12/18%, CGST+SGST ya IGST), payment received, Print / PDF |
 | Team | Owner naye staff ko approve/block karta hai (sirf owner ko dikhta hai) |

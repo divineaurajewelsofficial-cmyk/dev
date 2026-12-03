@@ -127,6 +127,25 @@ create table if not exists public.settings (
   updated_at timestamptz not null default now()
 );
 
+-- Calls, tasks, meetings, notes and stage changes on a deal or customer.
+create table if not exists public.activities (
+  id uuid primary key default gen_random_uuid(),
+  parent_kind text not null check (parent_kind in ('leads','customers')),
+  parent_id text not null,
+  kind text not null default 'note',
+  body text,
+  due date,
+  done boolean not null default false,
+  author text,
+  created_by uuid default auth.uid() references auth.users(id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists activities_parent_idx on public.activities(parent_kind, parent_id);
+
+alter table public.leads     add column if not exists tags text;
+alter table public.customers add column if not exists tags text;
+
 create index if not exists leads_stage_idx on public.leads(stage);
 create index if not exists leads_followup_idx on public.leads(followup);
 create index if not exists shipments_status_idx on public.shipments(status);
@@ -139,6 +158,7 @@ alter table public.customers enable row level security;
 alter table public.shipments enable row level security;
 alter table public.invoices  enable row level security;
 alter table public.settings  enable row level security;
+alter table public.activities enable row level security;
 
 -- profiles: you can always see your own row; active members see the team; only the owner changes it.
 drop policy if exists profiles_select on public.profiles;
@@ -148,11 +168,11 @@ drop policy if exists profiles_update on public.profiles;
 create policy profiles_update on public.profiles for update to authenticated
   using (public.is_owner()) with check (public.is_owner());
 
--- leads, customers, shipments: every active team member can read, add, edit and delete.
+-- leads, customers, shipments, activities: every active team member can read, add, edit and delete.
 do $$
 declare t text;
 begin
-  foreach t in array array['leads','customers','shipments'] loop
+  foreach t in array array['leads','customers','shipments','activities'] loop
     execute format('drop policy if exists %I on public.%I', t||'_all', t);
     execute format('create policy %I on public.%I for all to authenticated using (public.is_member()) with check (public.is_member())', t||'_all', t);
   end loop;
@@ -177,13 +197,13 @@ drop policy if exists settings_update on public.settings;
 create policy settings_update on public.settings for update to authenticated using (public.is_owner()) with check (public.is_owner());
 
 -- Signed-out visitors get nothing.
-revoke all on public.profiles, public.leads, public.customers, public.shipments, public.invoices, public.settings from anon;
+revoke all on public.profiles, public.leads, public.customers, public.shipments, public.invoices, public.settings, public.activities from anon;
 
 -- ---------- live updates ----------
 do $$
 declare t text;
 begin
-  foreach t in array array['profiles','leads','customers','shipments','invoices','settings'] loop
+  foreach t in array array['profiles','leads','customers','shipments','invoices','settings','activities'] loop
     if not exists (select 1 from pg_publication_tables where pubname='supabase_realtime' and schemaname='public' and tablename=t) then
       execute format('alter publication supabase_realtime add table public.%I', t);
     end if;

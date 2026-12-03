@@ -8,8 +8,8 @@ const INV_STATUS=["Draft","Sent","Partly paid","Paid","Cancelled"];
 const INV_PILL={"Draft":"","Sent":"p-info","Partly paid":"p-warn","Paid":"p-good","Cancelled":"p-bad"};
 const MODES=["Road","Air","Sea","Rail","Courier"];
 const ACTIVE_SHIP=["Booked","Dispatched","In transit"];
-const KINDS=["leads","customers","shipments","invoices","settings"];
-const DATA_KINDS=["leads","customers","shipments","invoices"];
+const KINDS=["leads","customers","shipments","invoices","settings","activities"];
+const DATA_KINDS=["leads","customers","shipments","invoices","activities"];
 
 const SCHEMA={
   leads:{one:"Deal",title:"Deals",fields:[
@@ -19,13 +19,13 @@ const SCHEMA={
     ["mode","Mode","select",{opts:MODES}],["load","Load type","select",{opts:["FTL","PTL / LTL","Container","Parcel","Warehousing"]}],
     ["stage","Stage","select",{opts:STAGES}],["value","Expected value (₹ / month)","number"],
     ["source","Source","select",{opts:["Referral","Phone call","IndiaMART","Website","Walk-in","Existing customer","Other"]}],["followup","Next follow-up","date"],
-    ["owner","Deal owner","text"],["notes","Notes","textarea",{full:1}]]},
+    ["owner","Deal owner","text"],["tags","Tags (comma se alag)","text"],["notes","Notes","textarea",{full:1}]]},
   customers:{one:"Customer",title:"Customers",fields:[
     ["company","Company name","text",{req:1}],["contact","Contact person","text"],
     ["phone","Phone / WhatsApp","tel"],["email","Email","email"],
     ["city","City","text"],["gstin","GSTIN","text"],
     ["address","Billing address","textarea",{full:1}],
-    ["terms","Payment terms","select",{opts:["Advance","To pay","7 days","15 days","30 days","45 days","60 days"]}],["rate","Agreed rate / pricing notes","text"],
+    ["terms","Payment terms","select",{opts:["Advance","To pay","7 days","15 days","30 days","45 days","60 days"]}],["rate","Agreed rate / pricing notes","text"],["tags","Tags (comma se alag)","text"],
     ["notes","Notes","textarea",{full:1}]]},
   shipments:{one:"Shipment",title:"Shipments",fields:[
     ["lr","LR / Docket no.","text",{req:1}],["customer","Customer","text",{list:"custList"}],
@@ -50,7 +50,8 @@ const SCHEMA={
     ["address","Address","textarea",{full:1}],
     ["pan","PAN","text"],["prefix","Invoice prefix","text"],
     ["bank","Bank details (A/c, IFSC, branch)","textarea",{full:1}],
-    ["terms","Invoice terms / footer note","textarea",{full:1}]]}
+    ["terms","Invoice terms / footer note","textarea",{full:1}]]},
+  activities:{one:"Activity",title:"Activities",fields:[["parentKind","","text"],["parentId","","text"],["type","","text"],["text","","text"],["due","","date"],["done","","bool"],["by","","text"]]}
 };
 const ICON={
   dash:'<path d="M4 13h6V4H4zM14 20h6v-9h-6zM4 20h6v-3H4zM14 7h6V4h-6z"/>',
@@ -63,7 +64,7 @@ const ICON={
   settings:'<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/>'};
 const TABS=[["dash","Dashboard"],["followups","Follow-ups"],["leads","Deals"],["customers","Customers"],["shipments","Shipments"],["invoices","Billing"]];
 
-const state={tab:"leads",leadView:"board",data:{leads:[],customers:[],shipments:[],invoices:[],settings:[]},q:"",filter:"",db:null,dl:true,mode:"demo",user:null,profile:null,team:[],canWrite:true,loaded:{},err:"",sync:"Connecting…"};
+const state={tab:"leads",leadView:"board",data:{leads:[],customers:[],shipments:[],invoices:[],settings:[],activities:[]},detail:null,q:"",filter:"",db:null,dl:true,mode:"demo",user:null,profile:null,team:[],canWrite:true,loaded:{},err:"",sync:"Connecting…"};
 try{const v=localStorage.getItem("ts-leadview");if(v==="list"||v==="board")state.leadView=v}catch(_){}
 let toastT=null,dragId=null;
 const $=s=>document.querySelector(s);
@@ -106,7 +107,7 @@ function toBill(){return state.data.shipments.filter(s=>["Delivered","POD receiv
 /* ---------- render ---------- */
 const isOwner=()=>state.mode!=="cloud"||(state.profile&&state.profile.role==="owner");
 function renderSide(){
-  const counts={followups:dueFollowups().length,leads:state.data.leads.filter(isOpen).length,customers:state.data.customers.length,shipments:inTransit().length,invoices:outstanding().length};
+  const counts={followups:dueFollowups().length+dueTasks().length,leads:state.data.leads.filter(isOpen).length,customers:state.data.customers.length,shipments:inTransit().length,invoices:outstanding().length};
   const hot={followups:counts.followups>0};
   const tabs=TABS.concat(state.mode==="cloud"&&isOwner()?[["team","Team"]]:[]);
   const who=state.mode==="cloud"&&state.user?`<div class="who"><span>${esc(state.user.email||"")}</span><small>${isOwner()?"Owner":"Staff"}</small></div><button class="nav" type="button" data-act="signout"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H5v16h5M14 8l4 4-4 4M18 12H9"/></svg><span>Sign out</span></button>`:"";
@@ -129,14 +130,21 @@ function render(){renderSide();const m=$("#main");
   if(state.err)html+=`<div class="notice"><p>${esc(state.err)}</p></div>`;
   if(state.mode==="demo")html+=`<div class="notice"><p><b>Demo mode.</b> Data sirf isi browser mein save ho raha hai. Login aur shared database chalu karne ke liye README ke steps se <code>config.js</code> bharein.</p></div>`;
   if(exampleCount&&state.canWrite)html+=`<div class="notice"><p>Kuch <b>Example</b> entries dikh rahi hain taaki aap dekh sakein CRM kaise kaam karta hai. Apna data daalne se pehle inhe hata dein.</p><button type="button" data-act="clearEx">Remove example data</button></div>`;
-  if(state.tab==="dash")html+=dash();
-  else if(state.tab==="followups")html+=followupsView();
-  else if(state.tab==="team")html+=teamView();
-  else if(state.tab==="leads"&&state.leadView==="board")html+=boardView();
-  else html+=listView(state.tab);
-  const keep=document.activeElement&&document.activeElement.id==="search";
+  let body=state.detail?detailView():null;
+  if(body===null){
+    if(state.tab==="dash")body=dash();
+    else if(state.tab==="followups")body=followupsView();
+    else if(state.tab==="team")body=teamView();
+    else if(state.tab==="leads"&&state.leadView==="board")body=boardView();
+    else body=listView(state.tab);
+  }
+  html+=body;
+  const keepVals={};if(!state._nokeep)m.querySelectorAll("[data-keep]").forEach(n=>{if(n.id)keepVals[n.id]=n.value});
+  state._nokeep=false;
+  const act=document.activeElement&&m.contains(document.activeElement)?document.activeElement.id:"";
   m.innerHTML=html;
-  if(keep){const s=$("#search");if(s){s.focus();s.setSelectionRange(s.value.length,s.value.length)}}
+  for(const id in keepVals){const n=document.getElementById(id);if(n)n.value=keepVals[id]}
+  if(act){const n=document.getElementById(act);if(n&&n.focus){n.focus();if(n.setSelectionRange&&/^(text|search|textarea)$/.test(n.type||""))try{n.setSelectionRange(n.value.length,n.value.length)}catch(_){}}}
 }
 function dash(){
   const open=state.data.leads.filter(isOpen);const pipe=open.reduce((a,l)=>a+num(l.value),0);
@@ -168,7 +176,7 @@ function miniShips(rows,empty){if(!rows.length)return `<p class="empty">${empty}
 function miniInv(rows,empty){if(!rows.length)return `<p class="empty">${empty}</p>`;const t=today();
   return `<ul class="mini">${rows.slice(0,8).map(i=>{const c=invCalc(i);const late=i.due&&i.due<t;return `<li data-open="invoices" data-id="${esc(i.id)}"><div><div class="t"><span class="lr">${esc(i.no)}</span> · ${esc(i.customer||"")}${ex(i)}</div><div class="d ${late?"due":""}">${i.due?(late?"Overdue since ":"Due ")+fdate(i.due):"No due date"}</div></div><div style="text-align:right"><b>${inr(c.balance)}</b><div>${pill(i.status,INV_PILL)}</div></div></li>`}).join("")}</ul>`}
 function followupsView(){
-  return head("Follow-ups",`<span class="chip">${dueFollowups().length} due</span>`,addBtn("leads","Add deal"))+`<div class="grid2"><section class="panel"><h2>Due (aaj aur pending)</h2>${miniLeads(dueFollowups(),"Sab follow-ups ho gaye.")}</section><section class="panel"><h2>Upcoming</h2>${miniLeads(upcomingFollowups(),"Koi upcoming follow-up nahi.")}</section></div>`}
+  return head("Follow-ups",`<span class="chip">${dueFollowups().length} due</span>`,addBtn("leads","Add deal"))+`<div class="grid2"><section class="panel"><h2>Due (aaj aur pending)</h2>${miniLeads(dueFollowups(),"Sab follow-ups ho gaye.")}</section><section class="panel"><h2>Upcoming</h2>${miniLeads(upcomingFollowups(),"Koi upcoming follow-up nahi.")}</section><section class="panel" style="grid-column:1/-1"><h2>Tasks aur meetings</h2>${openTasks().length?`<ul class="tl">${openTasks().map(a=>actItem(a,true)).join("")}</ul>`:`<p class="empty">Koi task pending nahi. Kisi deal ya customer ko khol kar “Add task” se jodein.</p>`}</section></div>`}
 
 function match(r,q){if(!q)return true;q=q.toLowerCase();return Object.values(r).some(v=>typeof v==="string"&&v.toLowerCase().includes(q))}
 const viewSeg=()=>`<div class="seg" role="group" aria-label="View"><button type="button" data-view="board" aria-pressed="${state.leadView==="board"}">Pipeline</button><button type="button" data-view="list" aria-pressed="${state.leadView==="list"}">List</button></div>`;
@@ -213,6 +221,101 @@ function listView(kind){
     body=rows.map(i=>{const c=invCalc(i);const late=invOpen(i)&&i.due&&i.due<t;return `<tr data-open="invoices" data-id="${esc(i.id)}"><td data-l="Invoice"><div><span class="lr">${esc(i.no)}</span>${ex(i)}</div></td><td data-l="Date"><div>${fdate(i.date)||"—"}</div></td><td data-l="Customer"><div>${esc(i.customer||"—")}</div></td><td data-l="LR nos."><div class="lr">${esc(i.lrs||"—")}</div></td><td data-l="Total"><div><b>${inr(c.total)}</b>${c.gst?`<span class="sub">incl. GST ${inr(c.gst)}</span>`:""}</div></td><td data-l="Received"><div>${c.received?inr(c.received):"—"}</div></td><td data-l="Balance"><div class="${invOpen(i)&&c.balance?"due":""}">${i.status==="Cancelled"?"—":inr(c.balance)}</div></td><td data-l="Due"><div class="${late?"due":""}">${fdate(i.due)||"—"}${late?" · overdue":""}</div></td><td data-l="Status"><div>${pill(i.status,INV_PILL)}</div></td></tr>`})}
   return h+`<div class="tablebox"><table class="cards"><thead><tr>${hcols.map(x=>`<th>${x}</th>`).join("")}</tr></thead><tbody>${body.join("")}</tbody></table></div><p class="status">${rows.length} of ${state.data[kind].length}</p>`;
 }
+
+/* ---------- detail page: stage bar, tags, activity timeline, notes ---------- */
+const AICON={note:'<path d="M5 4h14v12l-4 4H5z"/><path d="M9 9h6M9 13h4"/>',call:'<path d="M6 3h4l1.5 5-2.5 1.5a11 11 0 0 0 5.5 5.5L16 12.5l5 1.5v4a2 2 0 0 1-2 2A16 16 0 0 1 3 5a2 2 0 0 1 2-2z"/>',task:'<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 12l3 3 5-6"/>',meeting:'<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M8 3v4M16 3v4"/>',stage:'<path d="M4 12h14M13 6l6 6-6 6"/>'};
+const ALABEL={note:"Note",call:"Call",task:"Task",meeting:"Meeting",stage:"Stage change"};
+const isTodo=a=>a.type==="task"||a.type==="meeting";
+const me=()=>state.mode==="cloud"?((state.profile&&state.profile.full_name)||(state.user&&state.user.email)||""):"You";
+const sameCo=(a,b)=>!!(a||"").trim()&&(a||"").trim().toLowerCase()===(b||"").trim().toLowerCase();
+function ago(ms){if(!ms)return"";const m=Math.floor((Date.now()-ms)/6e4);if(m<1)return"abhi";if(m<60)return m+" min pehle";const h=Math.floor(m/60);if(h<24)return h+" ghante pehle";const dy=Math.floor(h/24);if(dy<30)return dy+" din pehle";return new Date(ms).toLocaleDateString("en-IN",{day:"numeric",month:"short",year:"numeric"})}
+function dueLabel(a){const w=ALABEL[a.type];if(!a.due)return w;const diff=Math.round((new Date(a.due+"T00:00:00")-new Date(today()+"T00:00:00"))/864e5);
+  if(diff===0)return w+" aaj due";if(diff===1)return w+" kal due";if(diff>1)return w+" "+diff+" din mein due";return w+" "+(-diff)+" din se pending"}
+const tagsOf=r=>String(r.tags||"").split(",").map(s=>s.trim()).filter(Boolean);
+const actsOf=(kind,id)=>state.data.activities.filter(a=>a.parentKind===kind&&a.parentId===id);
+const openTasks=()=>state.data.activities.filter(a=>isTodo(a)&&!a.done).sort((a,b)=>(a.due||"9").localeCompare(b.due||"9"));
+const dueTasks=()=>{const t=today();return openTasks().filter(a=>a.due&&a.due<=t)};
+const ctxId=()=>editing?editing.id:(state.detail?state.detail.id:null);
+function openDetail(kind,id){state.detail={kind,id,sec:"overview",compose:""};state._nokeep=true;render();window.scrollTo(0,0)}
+async function logAct(kind,id,type,text,extra){const now=Date.now();
+  const o=Object.assign({parentKind:kind,parentId:id,type,text:text||"",due:"",done:false,by:me(),createdAt:now,updatedAt:now},extra||{});
+  const p=state.data[kind].find(r=>r.id===id);if(p&&p.example)o.example=true;
+  await state.db.collection("activities").doc().set(o)}
+function actItem(a,parent){const todo=isTodo(a);const late=todo&&!a.done&&a.due&&a.due<today();
+  const kicker=todo?(a.done?ALABEL[a.type]+" complete":dueLabel(a)):ALABEL[a.type];
+  const pa=parent?state.data[a.parentKind]&&state.data[a.parentKind].find(r=>r.id===a.parentId):null;
+  return `<li class="act a-${esc(a.type)}${a.done?" done":""}"${pa?` data-open="${esc(a.parentKind)}" data-id="${esc(a.parentId)}" style="cursor:pointer"`:""}><div class="aicon"><svg viewBox="0 0 24 24" aria-hidden="true">${AICON[a.type]||AICON.note}</svg></div><div class="abody"><div class="akick${late?" due":""}">${esc(kicker)}${a.due&&todo?" · "+fdate(a.due):""}</div><div class="atext">${esc(a.text)}</div><div class="ameta">${pa?esc(pa.company)+" · ":""}${a.by?esc(a.by)+" · ":""}${ago(a.createdAt)}</div></div><div class="aact">${todo&&!a.done&&state.canWrite?`<button type="button" data-act="doneAct" data-id="${esc(a.id)}">✓ Mark complete</button>`:""}${state.canWrite&&a.type!=="stage"?`<button type="button" class="ghost" data-act="delAct" data-id="${esc(a.id)}" aria-label="Delete activity">✕</button>`:""}</div></li>`}
+function detailView(){
+  const d=state.detail,kind=d.kind;const r=state.data[kind].find(x=>x.id===d.id);
+  if(!r){state.detail=null;return null}
+  const lead=kind==="leads",w=state.canWrite,t=today();
+  const acts=actsOf(kind,r.id).sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));
+  const todos=acts.filter(a=>isTodo(a)&&!a.done).sort((a,b)=>(a.due||"9").localeCompare(b.due||"9"));
+  const notes=acts.filter(a=>a.type==="note");
+  const rest=acts.filter(a=>!(isTodo(a)&&!a.done)&&a.type!=="note");
+  const ships=state.data.shipments.filter(s=>sameCo(s.customer,r.company));
+  const invs=state.data.invoices.filter(i=>sameCo(i.customer,r.company));
+  const live=invs.filter(i=>i.status!=="Cancelled"&&i.status!=="Draft");
+  const billed=live.reduce((a,i)=>a+invCalc(i).total,0),bal=invs.filter(invOpen).reduce((a,i)=>a+invCalc(i).balance,0);
+  const wa=waLink(r.phone);
+  const initials=(r.company||"?").trim().split(/\s+/).slice(0,2).map(x=>x[0]||"").join("").toUpperCase();
+  const fld=(l,v)=>`<div class="fld"><div class="l">${l}</div><div class="v">${v||"—"}</div></div>`;
+  const cbtn=(type,label)=>w?`<button type="button" data-act="compose" data-type="${type}"><svg viewBox="0 0 24 24" aria-hidden="true">${AICON[type]}</svg>${label}</button>`:"";
+  let top=`<div class="dtop"><button type="button" class="ghost back" data-act="back">‹ Back to ${lead?"deals":"customers"}</button><span class="spacer"></span>`;
+  if(wa)top+=`<a class="btn" href="${wa}" target="_blank" rel="noopener">WhatsApp</a>`;
+  top+=cbtn("call","Log call")+cbtn("task","Add task")+cbtn("meeting","Add meeting");
+  if(w&&lead&&!state.data.customers.some(c=>sameCo(c.company,r.company)))top+=`<button type="button" data-act="convert">Won → Customer</button>`;
+  if(w&&!lead)top+=`<button type="button" data-act="newShip">New shipment</button><button type="button" data-act="newInv">New invoice</button>`;
+  if(w)top+=`<button type="button" class="primary" data-act="editRec">Edit</button>`;
+  top+=`</div>`;
+  const secs=[["overview","Overview",""],["activities","Activities",acts.length],["shipments","Shipments",ships.length],["billing","Billing",invs.length],["details","All details",""]];
+  const side=`<aside class="dside"><div class="dwho"><div class="avatar">${esc(initials)}</div><div><div class="dname">${esc(r.company)}${ex(r)}</div><div class="status">${esc(r.contact||(lead?"Deal":"Customer"))}</div></div></div>
+   <div class="dstat">${lead?`<div><span class="l">Deal value</span><b>${r.value?inr(r.value):"—"}</b><span class="status">per month</span></div><div><span class="l">Stage</span>${pill(r.stage,STAGE_PILL)}</div>`:`<div><span class="l">Outstanding</span><b class="${bal?"due":""}">${inr(bal)}</b></div><div><span class="l">Total billed</span><b>${inrShort(billed)}</b></div>`}</div>
+   <nav class="dmenu" aria-label="Sections">${secs.map(([k,l,n])=>`<button type="button" data-act="sec" data-sec="${k}"${d.sec===k?' aria-current="true"':""}>${l}${n!==""?`<span class="n">${n}</span>`:""}</button>`).join("")}</nav></aside>`;
+  const composer=d.compose?`<form class="composer" id="actForm"><b>${d.compose==="call"?"Call ka note":d.compose==="task"?"Naya task":"Nayi meeting"}</b><textarea id="actText" data-keep placeholder="${d.compose==="call"?"Kya baat hui?":d.compose==="task"?"Kya karna hai?":"Meeting kis baare mein hai?"}" aria-label="Details"></textarea><div class="crow">${d.compose!=="call"?`<label for="actDue">Kab</label><input type="date" id="actDue" data-keep value="${addDays(1)}">`:""}<span class="spacer"></span><button type="button" data-act="cancelAct">Cancel</button><button type="submit" class="primary">Save</button></div></form>`:"";
+  const tl=list=>list.length?`<ul class="tl">${list.map(a=>actItem(a)).join("")}</ul>`:`<p class="empty">Abhi koi activity nahi. Upar se call, task ya meeting jodein.</p>`;
+  let main="";
+  if(d.sec==="overview"){
+    const idx=STAGES.indexOf(r.stage);
+    const stage=lead?`<div class="l">Stage</div><div class="stagebar" role="group" aria-label="Stage">${STAGES.map((s,i)=>`<button type="button" class="stg${i<idx&&r.stage!=="Lost"?" past":""}${i===idx?" cur"+(s==="Lost"?" lost":s==="Won"?" won":""):""}" data-act="stageTo" data-stage="${s}"${w?"":" disabled"}>${s}</button>`).join("")}</div>`:"";
+    const tags=`<div class="tags"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="8.5" r="1.3"/></svg>${tagsOf(r).map(x=>`<span class="tagchip">${esc(x)}${w?`<button type="button" data-act="rmTag" data-tag="${esc(x)}" aria-label="Remove tag ${esc(x)}">×</button>`:""}</span>`).join("")}${w?`<input id="tagInput" data-keep placeholder="Add tag…" aria-label="Add tag" maxlength="30">`:""}</div>`;
+    const phone=r.phone?(wa?`<a href="${wa}" target="_blank" rel="noopener">${esc(r.phone)}</a>`:esc(r.phone)):"";
+    const grid=lead?fld("Contact",esc(r.contact))+fld("Phone",phone)+fld("Email",esc(r.email))+fld("Route",route(r))+fld("Mode / load",esc([r.mode,r.load].filter(Boolean).join(" · ")))+fld("Next follow-up",r.followup?`<span class="${r.followup<=t&&isOpen(r)?"due":""}">${fdate(r.followup)}</span>`:"")+fld("Source",esc(r.source))+fld("Deal owner",esc(r.owner))+fld("Created",ago(r.createdAt))
+      :fld("Contact",esc(r.contact))+fld("Phone",phone)+fld("Email",esc(r.email))+fld("City",esc(r.city))+fld("GSTIN",esc(r.gstin))+fld("Payment terms",esc(r.terms))+fld("Shipments",String(ships.length))+fld("Agreed rate",esc(r.rate))+fld("Created",ago(r.createdAt));
+    main=`<section class="panel"><h2>Overview</h2>${stage}${tags}<div class="flds">${grid}</div>${r.notes?`<div class="l" style="margin-top:14px">Notes</div><div>${esc(r.notes)}</div>`:""}</section>${composer}<section class="panel"><h2>Activity</h2>${tl(todos.concat(rest).slice(0,8))}${todos.length+rest.length>8?`<button type="button" class="ghost" data-act="sec" data-sec="activities">Show all ${todos.length+rest.length}</button>`:""}</section>`;
+  }else if(d.sec==="activities"){
+    main=composer+`<section class="panel"><h2>All activities</h2>${tl(todos.concat(acts.filter(a=>!todos.includes(a))))}</section>`;
+  }else if(d.sec==="shipments"){
+    main=`<section class="panel"><h2>Shipments</h2>${ships.length?`<div class="tablebox" style="box-shadow:none"><table class="cards"><thead><tr><th>LR no.</th><th>Route</th><th>Dispatch</th><th>Status</th><th>Freight</th></tr></thead><tbody>${ships.map(s=>`<tr data-open="shipments" data-id="${esc(s.id)}"><td data-l="LR no."><div class="lr">${esc(s.lr)}</div></td><td data-l="Route"><div>${route(s)||"—"}</div></td><td data-l="Dispatch"><div>${fdate(s.dispatch)||"—"}</div></td><td data-l="Status"><div>${pill(s.status,SHIP_PILL)}</div></td><td data-l="Freight"><div>${s.freight?inr(s.freight):"—"}</div></td></tr>`).join("")}</tbody></table></div>`:`<p class="empty">Is company ka koi shipment nahi.</p>`}</section>`;
+  }else if(d.sec==="billing"){
+    main=`<section class="panel"><h2>Billing</h2>${invs.length?`<div class="tablebox" style="box-shadow:none"><table class="cards"><thead><tr><th>Invoice</th><th>Date</th><th>Total</th><th>Balance</th><th>Status</th></tr></thead><tbody>${invs.map(i=>{const c=invCalc(i);return `<tr data-open="invoices" data-id="${esc(i.id)}"><td data-l="Invoice"><div class="lr">${esc(i.no)}</div></td><td data-l="Date"><div>${fdate(i.date)||"—"}</div></td><td data-l="Total"><div>${inr(c.total)}</div></td><td data-l="Balance"><div class="${invOpen(i)&&c.balance?"due":""}">${inr(c.balance)}</div></td><td data-l="Status"><div>${pill(i.status,INV_PILL)}</div></td></tr>`}).join("")}</tbody></table></div>`:`<p class="empty">Is company ka koi invoice nahi.</p>`}</section>`;
+  }else{
+    main=`<section class="panel"><h2>All details</h2><div class="flds">${SCHEMA[kind].fields.map(f=>fld(f[1],f[2]==="date"?fdate(r[f[0]]):f[2]==="number"&&r[f[0]]!==""?inr(r[f[0]]):esc(r[f[0]]))).join("")}</div></section>`;
+  }
+  const notesBox=`<aside class="dnotes">${w?`<textarea id="noteText" data-keep placeholder="Add a note…" aria-label="Add a note"></textarea><button type="button" class="primary" data-act="addNote">Add note</button>`:""}<ul class="nlist">${notes.map(n=>`<li><div>${esc(n.text)}</div><div class="ameta">${n.by?esc(n.by)+" · ":""}${ago(n.createdAt)}${w?` · <button type="button" class="ghost" data-act="delAct" data-id="${esc(n.id)}" aria-label="Delete note">✕</button>`:""}</div></li>`).join("")||`<li class="status">Abhi koi note nahi.</li>`}</ul></aside>`;
+  return top+`<div class="detail">${side}<div class="dcontent"><div class="dmain">${main}</div>${notesBox}</div></div>`;
+}
+async function setTags(list){const d=state.detail;if(!d)return;try{await state.db.collection(d.kind).doc(d.id).update({tags:Array.from(new Set(list)).join(", "),updatedAt:Date.now()})}catch(e){handleWriteErr(e)}}
+document.addEventListener("click",async e=>{const a=e.target.closest("[data-act]");if(!a)return;const k=a.dataset.act,d=state.detail;
+  try{
+    if(k==="doneAct"){e.stopPropagation();await state.db.collection("activities").doc(a.dataset.id).update({done:true,updatedAt:Date.now()});return toast("Complete ho gaya")}
+    if(k==="delAct"){e.stopPropagation();if(!a.dataset.sure){a.dataset.sure="1";a.textContent="Delete?";return}await state.db.collection("activities").doc(a.dataset.id).delete();return}
+    if(!d||editing)return;
+    if(k==="back"){state.detail=null;state._nokeep=true;render()}
+    else if(k==="sec"){d.sec=a.dataset.sec;d.compose="";render();}
+    else if(k==="compose"){d.compose=a.dataset.type;if(d.sec!=="activities")d.sec="overview";state._nokeep=true;render();const x=$("#actText");if(x){x.scrollIntoView({block:"center"});x.focus()}}
+    else if(k==="cancelAct"){d.compose="";state._nokeep=true;render()}
+    else if(k==="editRec")openForm(d.kind,d.id);
+    else if(k==="addNote"){const x=$("#noteText");const v=x.value.trim();if(!v)return x.focus();x.value="";await logAct(d.kind,d.id,"note",v);toast("Note saved")}
+    else if(k==="stageTo")await moveStage(d.id,a.dataset.stage);
+    else if(k==="rmTag"){const r=state.data[d.kind].find(x=>x.id===d.id);if(r)await setTags(tagsOf(r).filter(x=>x!==a.dataset.tag))}
+  }catch(err){handleWriteErr(err)}
+},true);
+document.addEventListener("submit",async e=>{if(e.target.id!=="actForm")return;e.preventDefault();const d=state.detail;if(!d)return;
+  const x=$("#actText"),text=x.value.trim();if(!text)return x.focus();const due=$("#actDue")?$("#actDue").value:"";const type=d.compose;
+  d.compose="";state._nokeep=true;try{await logAct(d.kind,d.id,type,text,{due});toast(ALABEL[type]+" saved")}catch(err){handleWriteErr(err)}});
+document.addEventListener("keydown",async e=>{if(e.target.id!=="tagInput"||(e.key!=="Enter"&&e.key!==","))return;e.preventDefault();const v=e.target.value.replace(/,/g,"").trim();if(!v||!state.detail)return;
+  const r=state.data[state.detail.kind].find(x=>x.id===state.detail.id);if(!r)return;e.target.value="";await setTags(tagsOf(r).concat(v));const n=$("#tagInput");if(n)n.focus()});
 
 /* ---------- drawer form ---------- */
 let editing=null,confirmDel=false;
@@ -268,6 +371,7 @@ async function save(){
   try{
     const ref=id?state.db.collection(kind).doc(id):state.db.collection(kind).doc();
     await ref.set(o);
+    if(kind==="leads"&&old&&old.stage!==o.stage)await logAct("leads",id,"stage",(old.stage||"New")+" → "+o.stage);
     if(kind==="invoices"&&ship&&!id){const s=state.data.shipments.find(r=>r.id===ship);if(s)await state.db.collection("shipments").doc(ship).update({status:"Billed",invoice:o.no,updatedAt:Date.now()})}
     if(kind==="invoices"&&o.status==="Paid"){for(const s of state.data.shipments.filter(s=>s.invoice===o.no&&s.status==="Billed"))await state.db.collection("shipments").doc(s.id).update({status:"Paid",updatedAt:Date.now()})}
     closeForm();toast(sc.one+" saved");
@@ -281,23 +385,24 @@ function handleWriteErr(e){console.error(e);
   toast("Save nahi hua: "+(m||"dobara try karein"))}
 async function del(){
   if(!confirmDel){confirmDel=true;const b=$("#delBtn");if(b)b.textContent="Pakka delete karein?";return}
-  const {kind,id}=editing;try{await state.db.collection(kind).doc(id).delete();closeForm();toast("Deleted")}catch(e){handleWriteErr(e)}
+  const {kind,id}=editing;try{await state.db.collection(kind).doc(id).delete();if(kind==="leads"||kind==="customers")for(const a of actsOf(kind,id))await state.db.collection("activities").doc(a.id).delete();closeForm();toast("Deleted")}catch(e){handleWriteErr(e)}
 }
-async function setFollowup(days){const {id}=editing;const v=addDays(days);
+async function setFollowup(days){const id=ctxId();const v=addDays(days);
   const inp=$("#f_followup");if(inp)inp.value=v;const st=$("#f_stage");
   try{const patch={followup:v,updatedAt:Date.now()};const rec=state.data.leads.find(r=>r.id===id);if(rec&&rec.stage==="New"){patch.stage="Contacted";if(st)st.value="Contacted"}
     await state.db.collection("leads").doc(id).update(patch);toast("Next follow-up: "+fdate(v))}catch(e){handleWriteErr(e)}}
-async function convert(){const {id}=editing;const l=state.data.leads.find(r=>r.id===id);if(!l)return;
+async function convert(){const id=ctxId();const l=state.data.leads.find(r=>r.id===id);if(!l)return;
   try{const now=Date.now();const c={company:l.company,contact:l.contact||"",phone:l.phone||"",email:l.email||"",city:l.from||"",gstin:"",address:"",terms:"",rate:"",notes:(l.notes||""),createdAt:now,updatedAt:now};if(l.example)c.example=true;
     await state.db.collection("customers").doc().set(c);
     if(l.stage!=="Won")await state.db.collection("leads").doc(id).update({stage:"Won",updatedAt:now});
-    closeForm();toast(l.company+" ab customer hai");state.tab="customers";state.filter="";state.q="";render()}catch(e){handleWriteErr(e)}}
+    state.detail=null;closeForm();toast(l.company+" ab customer hai");state.tab="customers";state.filter="";state.q="";render()}catch(e){handleWriteErr(e)}}
 async function markPaid(){const i=state.data.invoices.find(r=>r.id===editing.id);if(!i)return;const c=invCalc(i);
   try{await state.db.collection("invoices").doc(i.id).update({received:c.total,status:"Paid",updatedAt:Date.now()});
     for(const s of state.data.shipments.filter(s=>s.invoice===i.no&&s.status==="Billed"))await state.db.collection("shipments").doc(s.id).update({status:"Paid",updatedAt:Date.now()});
     closeForm();toast(i.no+" paid")}catch(e){handleWriteErr(e)}}
 async function moveStage(id,stage){const l=state.data.leads.find(r=>r.id===id);if(!l||l.stage===stage)return;
-  try{await state.db.collection("leads").doc(id).update({stage,updatedAt:Date.now()});toast(l.company+" → "+stage)}catch(e){handleWriteErr(e)}}
+  const from=l.stage||"New";
+  try{await state.db.collection("leads").doc(id).update({stage,updatedAt:Date.now()});await logAct("leads",id,"stage",from+" → "+stage);toast(l.company+" → "+stage)}catch(e){handleWriteErr(e)}}
 async function clearExamples(){
   const btn=document.querySelector('[data-act="clearEx"]');if(btn&&!btn.dataset.sure){btn.dataset.sure="1";btn.textContent="Pakka hatayein?";return}
   try{for(const k of DATA_KINDS)for(const r of state.data[k].filter(r=>r.example))await state.db.collection(k).doc(r.id).delete();toast("Example data hata diya")}catch(e){handleWriteErr(e)}}
@@ -334,7 +439,7 @@ function downloadInvoice(){const i=state.data.invoices.find(r=>r.id===editing.id
   else saveFile("Invoice-"+String(i.no).replace(/[^A-Za-z0-9_-]+/g,"-")+".html",invoiceHtml(i),"text/html")}
 
 /* ---------- events ---------- */
-function go(tab,filter){state.tab=tab;state.filter=filter||"";state.q="";if(tab==="leads"&&filter)state.leadView="list";render();window.scrollTo(0,0)}
+function go(tab,filter){state.detail=null;state._nokeep=true;state.tab=tab;state.filter=filter||"";state.q="";if(tab==="leads"&&filter)state.leadView="list";render();window.scrollTo(0,0)}
 document.addEventListener("click",e=>{
   const tab=e.target.closest("[data-tab]");if(tab)return go(tab.dataset.tab);
   const g=e.target.closest("[data-go]");if(g){const [t,f]=g.dataset.go.split(":");return go(t,f)}
@@ -344,13 +449,13 @@ document.addEventListener("click",e=>{
     if(a==="close")return closeForm();if(a==="del")return del();if(a==="fu")return setFollowup(+act.dataset.days);if(a==="convert")return convert();
     if(a==="clearEx")return clearExamples();if(a==="csv")return exportCsv();if(a==="settings")return openForm("settings","company");
     if(a==="dlInv")return downloadInvoice();if(a==="signout")return signOut();if(a==="toggleActive")return setProfile(act.dataset.id,{active:!((state.team.find(p=>p.id===act.dataset.id)||{}).active)});if(a==="markPaid")return markPaid();
-    if(a==="newShip"||a==="newInv"){const c=state.data.customers.find(r=>r.id===editing.id);closeForm();if(!c)return;
+    if(a==="newShip"||a==="newInv"){const cid=ctxId();const c=state.data.customers.find(r=>r.id===cid);if(editing)closeForm();if(!c)return;
       return a==="newShip"?openForm("shipments",null,{customer:c.company}):openForm("invoices",null,{customer:c.company,gstin:c.gstin||""})}
     if(a==="billShip"){const s=state.data.shipments.find(r=>r.id===editing.id);closeForm();if(!s)return;const c=state.data.customers.find(x=>(x.company||"").toLowerCase()===(s.customer||"").toLowerCase())||{};
       const days=parseInt(c.terms,10);
       return openForm("invoices",null,{customer:s.customer||"",gstin:c.gstin||"",lrs:s.lr,amount:s.freight||"",desc:"Freight charges"+(s.from||s.to?`: ${s.from||""} to ${s.to||""}`:"")+(s.vehicle?`, vehicle ${s.vehicle}`:""),due:addDays(isNaN(days)?30:days)},{ship:s.id})}
     return}
-  const op=e.target.closest("[data-open]");if(op)openForm(op.dataset.open,op.dataset.id);
+  const op=e.target.closest("[data-open]");if(op){const k=op.dataset.open;if(k==="leads"||k==="customers")openDetail(k,op.dataset.id);else openForm(k,op.dataset.id)}
 });
 document.addEventListener("submit",e=>{if(e.target.id==="form"){e.preventDefault();save()}});
 document.addEventListener("input",e=>{
@@ -370,8 +475,8 @@ document.addEventListener("drop",e=>{const c=e.target.closest&&e.target.closest(
 /* ---------- data layer ---------- */
 /* Two backends behind one small API: "demo" keeps data in this browser, "cloud" uses Supabase (Postgres + login). */
 let sb=null;
-const DEMO_KEY="ts-crm-demo-v1";
-const COL={leads:{from:"origin",to:"destination"},shipments:{from:"origin",to:"destination"},invoices:{no:"invoice_no",desc:"description"}};
+const DEMO_KEY="ts-crm-demo-v2";
+const COL={activities:{by:"author",text:"body",type:"kind"},leads:{from:"origin",to:"destination"},shipments:{from:"origin",to:"destination"},invoices:{no:"invoice_no",desc:"description"}};
 const snake=k=>k.replace(/[A-Z]/g,m=>"_"+m.toLowerCase());
 const colName=(kind,k)=>(COL[kind]&&COL[kind][k])||snake(k);
 const uid=()=>(crypto.randomUUID?crypto.randomUUID():"id-"+Date.now().toString(36)+Math.random().toString(36).slice(2,10));
@@ -383,11 +488,11 @@ function toRow(kind,o){const types={};SCHEMA[kind].fields.forEach(f=>types[f[0]]
     if(k==="createdAt"||k==="updatedAt"){r[snake(k)]=new Date(o[k]).toISOString();continue}
     if(k==="total"&&kind==="invoices"){r.total=num(o[k]);continue}
     if(!(k in types))continue;
-    let v=o[k];if(v===""||v==null)v=null;else if(types[k]==="number")v=Number(v);
+    let v=o[k];if(types[k]==="bool")v=!!v;else if(v===""||v==null)v=null;else if(types[k]==="number")v=Number(v);
     r[colName(kind,k)]=v}
   return r}
 function fromRow(kind,row){const o={id:row.id};
-  SCHEMA[kind].fields.forEach(f=>{const v=row[colName(kind,f[0])];o[f[0]]=v==null?"":(f[2]==="number"?Number(v):v)});
+  SCHEMA[kind].fields.forEach(f=>{const v=row[colName(kind,f[0])];o[f[0]]=f[2]==="bool"?!!v:v==null?"":(f[2]==="number"?Number(v):v)});
   o.createdAt=row.created_at?Date.parse(row.created_at):0;o.updatedAt=row.updated_at?Date.parse(row.updated_at):0;
   if(kind==="invoices"&&row.total!=null)o.total=Number(row.total);
   return o}
@@ -411,9 +516,16 @@ function makeDb(backend){return{collection(kind){return{doc(id){id=id||uid();ret
 
 /* ---------- demo mode ---------- */
 function demoSeed(){const now=Date.now(),t=today();const e=(o,i)=>Object.assign({example:true,createdAt:now-i*1000,updatedAt:now-i*1000},o);
-  return{settings:[],
+  const act=(i,pk,pid,type,text,x)=>Object.assign({id:"ex-a"+i,example:true,parentKind:pk,parentId:pid,type,text,due:"",done:false,by:"Sales",createdAt:now-i*36e5*7,updatedAt:now-i*36e5*7},x||{});
+  return{settings:[],activities:[
+    act(1,"leads","ex-l1","task","Revised rate quote bhejna",{due:addDays(1)}),
+    act(2,"leads","ex-l1","call","Ramesh ji se baat hui, 6-8 trucks monthly chahiye. Rate par dobara baat karni hai."),
+    act(3,"leads","ex-l1","stage","Contacted → Quote sent"),
+    act(4,"leads","ex-l1","note","Payment 30 din par chahte hain."),
+    act(5,"leads","ex-l2","meeting","Cold chain requirement par office meeting",{due:addDays(-1)}),
+    act(6,"customers","ex-c1","note","Har mahine ki 5 tarikh ko payment karte hain.")],
    leads:[
-    e({id:"ex-l1",company:"Shree Ganesh Textiles",contact:"Ramesh Patel",phone:"9800000001",from:"Surat",to:"Delhi",mode:"Road",load:"FTL",stage:"Quote sent",value:180000,source:"IndiaMART",followup:t,owner:"Sales",notes:"Monthly 6-8 trucks."},1),
+    e({id:"ex-l1",company:"Shree Ganesh Textiles",contact:"Ramesh Patel",phone:"9800000001",from:"Surat",to:"Delhi",mode:"Road",load:"FTL",stage:"Quote sent",value:180000,source:"IndiaMART",followup:t,owner:"Sales",tags:"Textile, High value",notes:"Monthly 6-8 trucks."},1),
     e({id:"ex-l2",company:"Apex Pharma Distributors",contact:"Neha Sharma",phone:"9800000002",from:"Ahmedabad",to:"Bengaluru",mode:"Air",load:"Parcel",stage:"Negotiation",value:95000,source:"Referral",followup:addDays(-2),owner:"Sales",notes:"Cold chain chahiye."},2),
     e({id:"ex-l3",company:"Metro Auto Parts",contact:"Imran Khan",phone:"9800000003",from:"Pune",to:"Chennai",mode:"Road",load:"PTL / LTL",stage:"New",value:60000,source:"Phone call",followup:addDays(2),owner:"Sales",notes:""},3),
     e({id:"ex-l4",company:"Sunrise Electronics",contact:"Anil Mehta",phone:"9800000006",from:"Delhi",to:"Kolkata",mode:"Rail",load:"Container",stage:"Contacted",value:220000,source:"Website",followup:addDays(1),owner:"Sales",notes:""},4),
