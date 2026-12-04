@@ -2,7 +2,7 @@
 
 CRM for Tech Source Logistics: deals pipeline, follow-ups, customers, shipments and billing (GST invoices, payment tracking).
 
-Live site: https://divineaurajewelsofficial-cmyk.github.io/dev/
+Live site: https://techsource.digital
 
 A plain web app with no build step (`index.html`, `styles.css`, `app.js`). Login and data use [Supabase](https://supabase.com). Hosting is GitHub Pages from the `main` branch, so every push to `main` updates the live site within about a minute.
 
